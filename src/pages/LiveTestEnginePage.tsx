@@ -90,12 +90,7 @@ export const LiveTestEnginePage: React.FC<{ attemptId: string }> = ({ attemptId 
   useEffect(() => {
     async function loadAttempt() {
       try {
-        const token = localStorage.getItem('abhi_token');
-        const headers: Record<string, string> = {};
-        if (token) headers['Authorization'] = `Bearer ${token}`;
-
         const res = await fetch(`/api/attempts/${attemptId}`, {
-          headers,
           credentials: 'include',
         });
 
@@ -106,25 +101,15 @@ export const LiveTestEnginePage: React.FC<{ attemptId: string }> = ({ attemptId 
           } catch {}
         }
 
-        // If backend attempt not found, or has no questions:
-        if (!json || (!json.attempt && !json.test) || !(json.questions?.length || (json.attempt as any)?.questions?.length)) {
-          // 1. Check if attemptId is actually a testId by attempting to start/resume it
-          try {
-            const startRes = await fetch(`/api/tests/${attemptId}/start`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              credentials: 'include',
-            });
-            if (startRes.ok) {
-              const startJson = await startRes.json();
-              if (startJson.attemptId && startJson.attemptId !== attemptId) {
-                navigate(`/test/${startJson.attemptId}`);
-                return;
-              }
-            }
-          } catch {}
+        const hasQuestions = (j: any) =>
+          Boolean(j && (j.questions?.length || (j.attempt as any)?.questions?.length));
 
-          // 2. Look up local attempts draft
+        // If the backend attempt was not found, resolve the id honestly:
+        // a locally stored attempt, a test id that can be started, or a real
+        // bundled test for the offline engine. An unknown id is an error —
+        // never a silently substituted different test.
+        if (!hasQuestions(json)) {
+          // 1. Look up a locally stored attempt (offline engine record)
           try {
             const localAttempts = JSON.parse(localStorage.getItem('abhi_local_attempts') || '{}');
             if (localAttempts[attemptId]) {
@@ -135,21 +120,50 @@ export const LiveTestEnginePage: React.FC<{ attemptId: string }> = ({ attemptId 
             }
           } catch {}
 
-          // 3. Fallback to startFallbackTestAttempt
-          if (!json || (!json.attempt && !json.test) || !(json.questions?.length || (json.attempt as any)?.questions?.length)) {
+          // 2. The id may actually be a testId: start/resume it on the server
+          if (!hasQuestions(json)) {
+            try {
+              const startRes = await fetch(`/api/tests/${attemptId}/start`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'include',
+              });
+              if (startRes.ok) {
+                const startJson = await startRes.json();
+                if (startJson.attemptId && startJson.attemptId !== attemptId) {
+                  navigate(`/test/${startJson.attemptId}`);
+                  return;
+                }
+                if (hasQuestions(startJson)) {
+                  json = startJson;
+                }
+              }
+            } catch {}
+          }
+
+          // 3. Offline engine: start a local attempt ONLY if this id is a
+          // real test in the bundled catalogue (startFallbackTestAttempt
+          // returns null for unknown ids).
+          if (!hasQuestions(json)) {
             const fallback = (await import('../lib/fallbackData')).startFallbackTestAttempt(attemptId);
-            json = {
-              attempt: fallback.attempt,
-              questions: fallback.questions,
-            };
+            if (fallback) {
+              json = {
+                attempt: fallback.attempt,
+                questions: fallback.questions,
+              };
+            }
+          }
+
+          if (!hasQuestions(json)) {
+            setErrorMessage(
+              'This test or attempt could not be found. The link may be incorrect, or the session is not available on this deployment.'
+            );
+            setLoading(false);
+            return;
           }
         }
 
-        let rawQuestions = json.questions || (json.attempt as any)?.questions || [];
-        if (!rawQuestions || rawQuestions.length === 0) {
-          const fallback = (await import('../lib/fallbackData')).startFallbackTestAttempt('sbi-po-test-1');
-          rawQuestions = fallback.questions || [];
-        }
+        const rawQuestions = json.questions || (json.attempt as any)?.questions || [];
         const normalizedQuestions: ActiveQuestion[] = rawQuestions.map((q: any, idx: number) => ({
           questionId: q.questionId || q.id || `q-${idx + 1}`,
           order: q.order || idx + 1,
@@ -174,22 +188,34 @@ export const LiveTestEnginePage: React.FC<{ attemptId: string }> = ({ attemptId 
           timeSpent: q.timeSpent || 0,
         }));
 
-        const normalizedAttempt = json.attempt || json.test || {
-          id: attemptId,
-          testId: 'sbi-po-test-1',
-          testTitle: 'Live Mock Examination',
-          examName: 'SBI PO',
-          subjectName: 'Full Syllabus',
-          durationMinutes: 60,
-          totalDurationSeconds: 3600,
-          remainingSeconds: 3600,
-          elapsedSeconds: 0,
-          status: 'IN_PROGRESS',
-          startedAt: new Date().toISOString(),
-          negativeMarks: 0.25,
-          totalMarks: 100,
-          isPracticeMode: false,
-        };
+        // Build the attempt shell only from data actually returned: the
+        // attempt object itself, or the real test record it was started from.
+        const normalizedAttempt =
+          json.attempt ||
+          (json.test
+            ? {
+                id: attemptId,
+                testId: json.test.id,
+                testTitle: json.test.title,
+                examName: json.test.examName || 'Competitive Exam',
+                subjectName: json.test.subjectName || 'Full Syllabus',
+                durationMinutes: json.test.duration || 60,
+                totalDurationSeconds: (json.test.duration || 60) * 60,
+                remainingSeconds: (json.test.duration || 60) * 60,
+                elapsedSeconds: 0,
+                status: 'IN_PROGRESS',
+                startedAt: new Date().toISOString(),
+                negativeMarks: json.test.negativeMarks ?? 0.25,
+                totalMarks: json.test.totalMarks || 100,
+                isPracticeMode: json.test.testType === 'Practice',
+              }
+            : null);
+
+        if (!normalizedAttempt) {
+          setErrorMessage('This test or attempt could not be found.');
+          setLoading(false);
+          return;
+        }
 
         setData({
           attempt: normalizedAttempt,
@@ -251,11 +277,9 @@ export const LiveTestEnginePage: React.FC<{ attemptId: string }> = ({ attemptId 
 
             // Resync recovered responses to server in the background
             if (hasUnsynced) {
-              const token = localStorage.getItem('abhi_token');
               const authHeaders: Record<string, string> = {
                 'Content-Type': 'application/json',
               };
-              if (token) authHeaders['Authorization'] = `Bearer ${token}`;
 
               draftList.forEach((d) => {
                 if (d.selectedOption) {
@@ -390,11 +414,9 @@ export const LiveTestEnginePage: React.FC<{ attemptId: string }> = ({ attemptId 
     setSaveStatus('saving');
 
     try {
-      const token = localStorage.getItem('abhi_token');
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
       };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
 
       const res = await fetch(`/api/attempts/${attemptId}/answer`, {
         method: 'POST',
@@ -459,11 +481,9 @@ export const LiveTestEnginePage: React.FC<{ attemptId: string }> = ({ attemptId 
     const handleBeforeUnload = () => {
       if (pendingAnswerRef.current) {
         const { questionId, selectedOption, isMarked, timeSpent } = pendingAnswerRef.current;
-        const token = localStorage.getItem('abhi_token');
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',
         };
-        if (token) headers['Authorization'] = `Bearer ${token}`;
 
         fetch(`/api/attempts/${attemptId}/answer`, {
           method: 'POST',
@@ -548,9 +568,7 @@ export const LiveTestEnginePage: React.FC<{ attemptId: string }> = ({ attemptId 
     setAnswerSubmitting(true);
     setSaveStatus('saving');
     try {
-      const token = localStorage.getItem('abhi_token');
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
       const res = await fetch(`/api/attempts/${attemptId}/answer`, {
         method: 'POST',
         headers,
@@ -757,61 +775,60 @@ export const LiveTestEnginePage: React.FC<{ attemptId: string }> = ({ attemptId 
     return () => window.removeEventListener('keydown', listener);
   }, []);
 
-  // Bookmark toggle
+  // Bookmark toggle — local-first: the bookmark lives in local UI state +
+  // localStorage (deployments whose API rejects bookmark writes with 501 keep
+  // working locally); the server POST is best-effort sync only.
   const handleToggleBookmark = async () => {
     const currentQ = getCurrentQuestion();
     if (!currentQ) return;
-    const token = localStorage.getItem('abhi_token');
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-    };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+
+    const willBookmark = !bookmarkedSet.has(currentQ.questionId);
+    setBookmarkedSet((prev) => {
+      const next = new Set(prev);
+      if (willBookmark) next.add(currentQ.questionId);
+      else next.delete(currentQ.questionId);
+      return next;
+    });
 
     try {
-      const res = await fetch('/api/bookmarks', {
+      const stored = JSON.parse(localStorage.getItem('abhi_bookmarks') || '[]');
+      const filtered = stored.filter((b: any) => (b.questionId || b.id) !== currentQ.questionId);
+      if (willBookmark) {
+        // Only record a correct key when it is actually known (instant
+        // feedback for this question); never guess the first option.
+        const fb = feedbackMap[currentQ.questionId];
+        const correctOpt = fb
+          ? currentQ.options?.find((o: any) => o.optionKey === fb.correctOptionKey)
+          : undefined;
+        const fullBm = {
+          id: `bm_${currentQ.questionId}`,
+          questionId: currentQ.questionId,
+          questionText: currentQ.questionText,
+          subjectName: currentQ.subjectName,
+          topicName: currentQ.topicName,
+          examName: data?.attempt?.examName || 'Competitive Exam',
+          difficulty: currentQ.difficulty,
+          explanation: fb?.explanation || currentQ.explanation || 'Bookmarked for quick revision.',
+          correctOptionKey: correctOpt?.optionKey || '',
+          correctOptionText: correctOpt?.optionText || '',
+          createdAt: new Date().toISOString(),
+          options: currentQ.options || [],
+        };
+        localStorage.setItem('abhi_bookmarks', JSON.stringify([fullBm, ...filtered]));
+      } else {
+        localStorage.setItem('abhi_bookmarks', JSON.stringify(filtered));
+      }
+    } catch {}
+
+    try {
+      await fetch('/api/bookmarks', {
         method: 'POST',
-        headers,
+        headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({ questionId: currentQ.questionId }),
       });
-      if (res.ok) {
-        setBookmarkedSet((prev) => {
-          const next = new Set(prev);
-          const willBookmark = !next.has(currentQ.questionId);
-          if (willBookmark) next.add(currentQ.questionId);
-          else next.delete(currentQ.questionId);
-
-          try {
-            const stored = JSON.parse(localStorage.getItem('abhi_bookmarks') || '[]');
-            if (willBookmark) {
-              const correctOpt = currentQ.options?.find((o: any) => o.isCorrect) || currentQ.options?.[0];
-              const fullBm = {
-                id: `bm_${currentQ.questionId}`,
-                questionId: currentQ.questionId,
-                questionText: currentQ.questionText,
-                subjectName: currentQ.subjectName,
-                topicName: currentQ.topicName,
-                examName: data?.attempt?.examName || 'Competitive Exam',
-                difficulty: currentQ.difficulty,
-                explanation: 'Bookmarked for quick revision.',
-                correctOptionKey: correctOpt?.optionKey || 'A',
-                correctOptionText: correctOpt?.optionText || '',
-                createdAt: new Date().toISOString(),
-                options: currentQ.options || [],
-              };
-              const filtered = stored.filter((b: any) => (b.questionId || b.id) !== currentQ.questionId);
-              localStorage.setItem('abhi_bookmarks', JSON.stringify([fullBm, ...filtered]));
-            } else {
-              const filtered = stored.filter((b: any) => (b.questionId || b.id) !== currentQ.questionId);
-              localStorage.setItem('abhi_bookmarks', JSON.stringify(filtered));
-            }
-          } catch {}
-
-          return next;
-        });
-      }
     } catch (err) {
-      logger.error(err);
+      logger.warn('Bookmark server sync skipped (local-only):', err);
     }
   };
 
@@ -820,11 +837,9 @@ export const LiveTestEnginePage: React.FC<{ attemptId: string }> = ({ attemptId 
     setSubmitting(true);
     await flushPendingSave();
     try {
-      const token = localStorage.getItem('abhi_token');
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
       };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
 
       const answersPayload = Array.from(userAnswers.entries()).map(([qId, val]) => ({
         questionId: qId,

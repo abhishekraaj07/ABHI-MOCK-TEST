@@ -28,8 +28,8 @@ model Exam {
   name        String
   slug        String     @unique
   description String
-  category    String     // Banking, SSC, Railways, Regulatory
-  difficulty  String     // Easy, Moderate, Hard
+  category    String // Banking, SSC, Railways, Regulatory
+  difficulty  String // Easy, Moderate, Hard
   isActive    Boolean    @default(true)
   createdAt   DateTime   @default(now())
   subjects    Subject[]
@@ -46,6 +46,8 @@ model Subject {
   topics      Topic[]
   tests       Test[]
   questions   Question[]
+
+  @@index([examId])
 }
 
 model Topic {
@@ -55,26 +57,32 @@ model Topic {
   name        String
   description String?
   questions   Question[]
+
+  @@index([subjectId])
 }
 
 model Test {
-  id            String         @id @default(uuid())
+  id            String           @id @default(uuid())
   examId        String
-  exam          Exam           @relation(fields: [examId], references: [id], onDelete: Cascade)
+  exam          Exam             @relation(fields: [examId], references: [id], onDelete: Cascade)
   subjectId     String?
-  subject       Subject?       @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  subject       Subject?         @relation(fields: [subjectId], references: [id], onDelete: SetNull)
   title         String
   description   String?
-  testType      String         // Full Length, Sectional, Practice, Previous Year, Custom
-  duration      Int            // in minutes
+  testType      String // Full Length, Sectional, Practice, Previous Year, Custom
+  duration      Int // in minutes
   totalMarks    Float
-  negativeMarks Float          @default(0.25)
-  difficulty    String         // Easy, Moderate, Hard
-  isPremium     Boolean        @default(false)
-  isPublished   Boolean        @default(true)
-  createdAt     DateTime       @default(now())
+  negativeMarks Float            @default(0.25)
+  difficulty    String // Easy, Moderate, Hard
+  isPremium     Boolean          @default(false)
+  isPublished   Boolean          @default(true)
+  createdAt     DateTime         @default(now())
   testQuestions TestQuestion[]
   attempts      Attempt[]
+  reports       QuestionReport[]
+
+  @@index([examId])
+  @@index([subjectId])
 }
 
 model Question {
@@ -87,7 +95,7 @@ model Question {
   topic                   Topic?                   @relation(fields: [topicId], references: [id], onDelete: SetNull)
   questionText            String
   questionType            String                   @default("MCQ") // MCQ
-  difficulty              String                   // Easy, Moderate, Hard
+  difficulty              String // Easy, Moderate, Hard
   marks                   Float                    @default(1.0)
   negativeMarks           Float                    @default(0.25)
   explanation             String?
@@ -98,6 +106,11 @@ model Question {
   bookmarks               Bookmark[]
   reports                 QuestionReport[]
   dailyChallengeQuestions DailyChallengeQuestion[]
+
+  @@index([examId])
+  @@index([subjectId])
+  @@index([topicId])
+  @@index([difficulty])
 }
 
 model Option {
@@ -105,8 +118,11 @@ model Option {
   questionId String
   question   Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
   optionText String
-  optionKey  String   // A, B, C, D
+  optionKey  String // A, B, C, D
   isCorrect  Boolean  @default(false)
+
+  @@unique([questionId, optionKey])
+  @@index([questionId])
 }
 
 model TestQuestion {
@@ -122,22 +138,22 @@ model TestQuestion {
 }
 
 model Attempt {
-  id               String          @id @default(uuid())
-  userId           String
-  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  testId           String
-  test             Test            @relation(fields: [testId], references: [id], onDelete: Cascade)
-  status           String          @default("IN_PROGRESS") // IN_PROGRESS, COMPLETED, EXPIRED
-  startedAt        DateTime        @default(now())
-  submittedAt      DateTime?
-  timeTaken        Int             @default(0) // in seconds
-  score            Float           @default(0)
-  percentage       Float           @default(0)
-  accuracy         Float           @default(0)
-  correctCount     Int             @default(0)
-  wrongCount       Int             @default(0)
-  unansweredCount  Int             @default(0)
-  answers          AttemptAnswer[]
+  id              String          @id @default(uuid())
+  userId          String
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  testId          String
+  test            Test            @relation(fields: [testId], references: [id], onDelete: Restrict)
+  status          String          @default("IN_PROGRESS") // IN_PROGRESS, COMPLETED, EXPIRED
+  startedAt       DateTime        @default(now())
+  submittedAt     DateTime?
+  timeTaken       Int             @default(0) // in seconds
+  score           Float           @default(0)
+  percentage      Float           @default(0)
+  accuracy        Float           @default(0)
+  correctCount    Int             @default(0)
+  wrongCount      Int             @default(0)
+  unansweredCount Int             @default(0)
+  answers         AttemptAnswer[]
 
   @@index([userId, status])
   @@index([testId, status])
@@ -145,20 +161,21 @@ model Attempt {
 }
 
 model AttemptAnswer {
-  id             String    @id @default(uuid())
+  id             String   @id @default(uuid())
   attemptId      String
-  attempt        Attempt   @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  attempt        Attempt  @relation(fields: [attemptId], references: [id], onDelete: Cascade)
   questionId     String
-  question       Question  @relation(fields: [questionId], references: [id], onDelete: Cascade)
-  selectedOption String?   // "A", "B", "C", "D" or null
+  question       Question @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  selectedOption String? // "A", "B", "C", "D" or null
   isCorrect      Boolean?
-  marksObtained  Float     @default(0)
-  timeSpent      Int       @default(0) // seconds
-  isMarked       Boolean   @default(false)
+  marksObtained  Float    @default(0)
+  timeSpent      Int      @default(0) // seconds
+  isMarked       Boolean  @default(false)
 
   @@unique([attemptId, questionId])
   @@index([attemptId])
   @@index([questionId])
+  @@index([isCorrect])
 }
 
 model Bookmark {
@@ -174,17 +191,18 @@ model Bookmark {
 }
 
 model QuestionReport {
-  id          String    @id @default(uuid())
+  id          String   @id @default(uuid())
   questionId  String
-  question    Question  @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  question    Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
   userId      String
-  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   testId      String?
-  reason      String    // wrong_question, wrong_answer, typo, unclear_question, technical_issue
+  test        Test?    @relation(fields: [testId], references: [id], onDelete: SetNull)
+  reason      String // wrong_question, wrong_answer, typo, unclear_question, technical_issue
   description String
-  status      String    @default("PENDING") // PENDING, RESOLVED, REJECTED
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  status      String   @default("PENDING") // PENDING, RESOLVED, REJECTED
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   @@index([questionId])
   @@index([userId])
@@ -192,12 +210,12 @@ model QuestionReport {
 }
 
 model DailyChallenge {
-  id          String                    @id @default(uuid())
-  date        String                    @unique // YYYY-MM-DD
+  id          String                   @id @default(uuid())
+  date        String                   @unique // YYYY-MM-DD
   title       String
   description String?
-  duration    Int                       @default(10) // minutes
-  createdAt   DateTime                  @default(now())
+  duration    Int                      @default(10) // minutes
+  createdAt   DateTime                 @default(now())
   questions   DailyChallengeQuestion[]
   attempts    DailyChallengeAttempt[]
 }
@@ -231,12 +249,12 @@ model DailyChallengeAttempt {
 
 model AdminAuditLog {
   id          String   @id @default(uuid())
-  adminUserId String
-  admin       User     @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
-  action      String   // CREATE_EXAM, UPDATE_EXAM, DELETE_EXAM, CREATE_TEST, UPDATE_TEST, DELETE_TEST, CREATE_QUESTION, UPDATE_QUESTION, DELETE_QUESTION, UPDATE_USER_ROLE
-  targetType  String   // Exam, Test, Question, User, Subject, Topic
+  adminUserId String?
+  admin       User?    @relation(fields: [adminUserId], references: [id], onDelete: SetNull)
+  action      String // CREATE_EXAM, UPDATE_EXAM, DELETE_EXAM, CREATE_TEST, UPDATE_TEST, DELETE_TEST, CREATE_QUESTION, UPDATE_QUESTION, DELETE_QUESTION, UPDATE_USER_ROLE
+  targetType  String // Exam, Test, Question, User, Subject, Topic
   targetId    String?
-  metadata    String?  // JSON formatted details
+  metadata    String? // JSON formatted details
   ipAddress   String?
   userAgent   String?
   createdAt   DateTime @default(now())
@@ -245,4 +263,3 @@ model AdminAuditLog {
   @@index([action])
   @@index([createdAt])
 }
-

@@ -1,3 +1,8 @@
+/**
+ * INSPECTION ONLY (audit F-01): src/lib/dbData.json is the declared master dataset.
+ * prisma/seed.ts derives the database from dbData.json; this script only exports
+ * DB -> JSON for inspection/comparison and must not be treated as the source of truth.
+ */
 import { PrismaClient } from '@prisma/client';
 import fs from 'fs';
 import path from 'path';

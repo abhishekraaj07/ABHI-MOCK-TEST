@@ -37,9 +37,7 @@ export const BookmarksPage: React.FC = () => {
 
     async function loadBookmarks() {
       try {
-        const token = localStorage.getItem('abhi_token');
         const headers: Record<string, string> = {};
-        if (token) headers['Authorization'] = `Bearer ${token}`;
 
         const res = await apiFetch('/api/bookmarks', {
           headers,
@@ -80,25 +78,23 @@ export const BookmarksPage: React.FC = () => {
   }, [user, authLoading, navigate]);
 
   const handleRemove = async (id: string) => {
-    try {
-      const token = localStorage.getItem('abhi_token');
-      const headers: Record<string, string> = {};
-      if (token) headers['Authorization'] = `Bearer ${token}`;
+    // Local-first: removal always applies to local state + localStorage;
+    // the server DELETE is best-effort sync (some deployments return 501).
+    setBookmarks((prev) => prev.filter((b) => b.id !== id && b.questionId !== id));
 
+    try {
+      const stored: BookmarkItem[] = JSON.parse(localStorage.getItem('abhi_bookmarks') || '[]');
+      const updated = stored.filter((b: BookmarkItem) => b.id !== id && b.questionId !== id);
+      localStorage.setItem('abhi_bookmarks', JSON.stringify(updated));
+    } catch {}
+
+    try {
       await apiFetch(`/api/bookmarks/${id}`, {
         method: 'DELETE',
-        headers,
         credentials: 'include',
       });
-      setBookmarks((prev) => prev.filter((b) => b.id !== id && b.questionId !== id));
-
-      try {
-        const stored: BookmarkItem[] = JSON.parse(localStorage.getItem('abhi_bookmarks') || '[]');
-        const updated = stored.filter((b: BookmarkItem) => b.id !== id && b.questionId !== id);
-        localStorage.setItem('abhi_bookmarks', JSON.stringify(updated));
-      } catch {}
     } catch (e) {
-      logger.error(e);
+      logger.warn('Bookmark server delete skipped (local-only):', e);
     }
   };
 

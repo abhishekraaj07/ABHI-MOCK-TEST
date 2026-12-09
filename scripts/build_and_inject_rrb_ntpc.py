@@ -1,3 +1,11 @@
+# DEPRECATED GUARD (audit F-13): this generator is superseded and overwrites
+# src/lib/dbData.json. dbData.json is the master — edit it directly.
+# Re-run with --force only if you really intend to overwrite it.
+import sys as _sys
+if "--force" not in _sys.argv:
+    print("DEPRECATED: scripts/build_and_inject_rrb_ntpc.py is disabled — dbData.json is the master, edit it directly. Pass --force to override.")
+    _sys.exit(1)
+
 # scripts/build_and_inject_rrb_ntpc.py
 import json
 import os

@@ -133,14 +133,15 @@ export const FALLBACK_STATS = {
  * @mock
  * @fallback
  */
-export const FALLBACK_LEADERBOARD = [
-  { rank: 1, name: 'Ananya Sharma', score: 94.5, accuracy: 96, percentile: 99.8, avatar: 'AS' },
-  { rank: 2, name: 'Rohan Verma', score: 91.0, accuracy: 93, percentile: 99.2, avatar: 'RV' },
-  { rank: 3, name: 'Priya Patel', score: 88.75, accuracy: 91, percentile: 98.7, avatar: 'PP' },
-  { rank: 4, name: 'Amit Kumar', score: 86.25, accuracy: 89, percentile: 97.9, avatar: 'AK' },
-  { rank: 5, name: 'Sneha Roy', score: 84.5, accuracy: 88, percentile: 96.5, avatar: 'SR' },
-  { rank: 6, name: 'You', score: 78.5, accuracy: 84, percentile: 92.1, avatar: 'ME', isUser: true },
-];
+export const FALLBACK_LEADERBOARD: Array<{
+  rank: number;
+  name: string;
+  score: number;
+  accuracy: number;
+  percentile: number;
+  avatar: string;
+  isUser?: boolean;
+}> = [];
 
 /**
  * Fallback analytics overview metrics.
@@ -148,11 +149,11 @@ export const FALLBACK_LEADERBOARD = [
  * @fallback
  */
 export const FALLBACK_ANALYTICS_OVERVIEW = {
-  testsAttempted: 14,
-  avgScore: 72.4,
-  avgAccuracy: 84.6,
-  totalTimeHours: 18.5,
-  percentile: 88.3,
+  testsAttempted: 0,
+  avgScore: 0,
+  avgAccuracy: 0,
+  totalTimeHours: 0,
+  percentile: 0,
 };
 
 /**
@@ -160,31 +161,21 @@ export const FALLBACK_ANALYTICS_OVERVIEW = {
  * @mock
  * @fallback
  */
-export const FALLBACK_ANALYTICS_WEAK_AREAS = [
-  { subject: 'Quantitative Aptitude', topic: 'Data Interpretation', accuracy: 52 },
-  { subject: 'Reasoning Ability', topic: 'Floor & Flat Puzzles', accuracy: 58 },
-  { subject: 'English Language', topic: 'Sentence Rearrangement', accuracy: 64 },
-];
+export const FALLBACK_ANALYTICS_WEAK_AREAS: Array<{ subject: string; topic: string; accuracy: number }> = [];
 
 /**
  * Fallback dashboard performance trend points.
  * @mock
  * @fallback
  */
-export const FALLBACK_DASHBOARD_TREND = [
-  { index: 1, date: 'Prev', title: 'Diagnostic Drill', score: 72, accuracy: 80, percentage: 72 },
-  { index: 2, date: 'Recent', title: 'Speed Test', score: 78.5, accuracy: 84.5, percentage: 78.5 },
-];
+export const FALLBACK_DASHBOARD_TREND: Array<{ index: number; date: string; title: string; score: number; accuracy: number; percentage: number }> = [];
 
 /**
  * Fallback weak subjects analysis on the dashboard.
  * @mock
  * @fallback
  */
-export const FALLBACK_DASHBOARD_WEAK_SUBJECTS = [
-  { subject: 'Quantitative Aptitude', accuracy: 56.4, totalQuestions: 25 },
-  { subject: 'Reasoning Ability', accuracy: 62.0, totalQuestions: 30 },
-];
+export const FALLBACK_DASHBOARD_WEAK_SUBJECTS: Array<{ subject: string; accuracy: number; totalQuestions: number }> = [];
 
 /**
  * Fallback AI recommendations on the candidate dashboard.
@@ -211,20 +202,7 @@ export const FALLBACK_DASHBOARD_RECOMMENDATIONS = [
  * @mock
  * @fallback
  */
-export const FALLBACK_RECENT_TESTS = [
-  {
-    attemptId: 'att_de94ec9c-7468-42bd-8206-20edf41c9295_recent',
-    testId: 'de94ec9c-7468-42bd-8206-20edf41c9295',
-    title: 'SBI PO Prelims Full Mock 1',
-    examName: 'SBI PO',
-    score: 78.5,
-    totalMarks: 100,
-    percentage: 78.5,
-    accuracy: 84.5,
-    status: 'COMPLETED',
-    submittedAt: new Date().toISOString(),
-  },
-];
+export const FALLBACK_RECENT_TESTS: any[] = [];
 
 /**
  * Fallback Gemini AI personas for offline/demo chat assistance.
@@ -251,11 +229,11 @@ export const FALLBACK_GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.5-pro', 'ge
  * @fallback
  */
 export const FALLBACK_ADMIN_STATS = {
-  totalUsers: 148,
-  totalAttempts: 1420,
-  averagePlatformScore: 72.8,
-  activeCandidates: 34,
-  recentSignups: 12,
+  totalUsers: 0,
+  totalAttempts: 0,
+  averagePlatformScore: 0,
+  activeCandidates: 0,
+  recentSignups: 0,
 };
 
 /**
@@ -263,9 +241,7 @@ export const FALLBACK_ADMIN_STATS = {
  * @mock
  * @fallback
  */
-export const FALLBACK_ADMIN_USERS = [
-  { id: 'u-1', name: 'Abhishek Kumar', email: 'abhishek@mocktest.com', role: 'ADMIN', createdAt: new Date().toISOString() },
-];
+export const FALLBACK_ADMIN_USERS: any[] = [];
 
 // ==========================================
 // EXAM DETAIL BUILDER (testsGrouped contract)
@@ -452,7 +428,7 @@ export function getFallbackDailyChallenge(): any {
       description: 'A 5-question high-yield rapid drill covering mixed sections to maintain your daily streak.',
       durationMinutes: 5,
       totalQuestions: 5,
-      totalParticipants: 428 + (dateHash % 80),
+      totalParticipants: null,
     },
     questions: selectedQuestions,
     userAttempt,
@@ -560,8 +536,8 @@ export function submitFallbackDailyChallenge(payload: {
     accuracy,
     timeTaken: payload.timeTaken,
     streak: currentStreak,
-    rank: Math.floor(Math.random() * 25) + 3,
-    totalParticipants: 450,
+    rank: null,
+    totalParticipants: null,
     solutions,
   };
 }
@@ -569,8 +545,11 @@ export function submitFallbackDailyChallenge(payload: {
 // ==========================================
 // TEST ENGINE ATTEMPTS & RESPONSES
 export function startFallbackTestAttempt(testId: string): any {
-  const testFull = FALLBACK_TESTS_WITH_QUESTIONS.find((t) => t.id === testId) ||
-    FALLBACK_TESTS_WITH_QUESTIONS[0];
+  const testFull = FALLBACK_TESTS_WITH_QUESTIONS.find((t) => t.id === testId);
+  if (!testFull) {
+    // Unknown test id: never silently substitute a different test.
+    return null;
+  }
 
   const attemptId = `att_${testFull.id}_${Date.now()}`;
 
@@ -681,8 +660,11 @@ export function submitFallbackTestAttempt(attemptId: string, _timeSpent = 0): an
 
   const testFull =
     FALLBACK_TESTS_WITH_QUESTIONS.find((t) => t.id === parsedTestId || t.slug === parsedTestId) ||
-    FALLBACK_TESTS_WITH_QUESTIONS.find((t) => t.id === attempt?.testId) ||
-    FALLBACK_TESTS_WITH_QUESTIONS[0];
+    FALLBACK_TESTS_WITH_QUESTIONS.find((t) => t.id === attempt?.testId);
+  if (!testFull) {
+    // No local attempt and no resolvable test: there is nothing real to score.
+    return null;
+  }
 
   const questionsList = (attempt?.questions || testFull.questions || []).map((q: any, idx: number) => ({
     ...q,
@@ -714,7 +696,13 @@ export function submitFallbackTestAttempt(attemptId: string, _timeSpent = 0): an
     sectionBreakdown[subName].totalQuestions++;
 
     const userResp = responses[q.questionId] || responses[q.id];
-    const correctOptionObj = q.options?.find((o: any) => o.isCorrect) || q.options?.[0];
+    // Stored local attempts keep sanitized options (no answer keys); resolve the
+    // key from the full bundled test data for this question instead.
+    const fullQ = (testFull.questions || []).find(
+      (fq: any) => (fq.id || fq.questionId) === q.questionId || (fq.id || fq.questionId) === q.id
+    );
+    const sourceOptions = fullQ?.options?.length ? fullQ.options : q.options;
+    const correctOptionObj = sourceOptions?.find((o: any) => o.isCorrect) || sourceOptions?.[0];
     const correctOpt = correctOptionObj?.optionKey || 'A';
     const userSelected = userResp?.selectedOption || null;
 
@@ -759,11 +747,11 @@ export function submitFallbackTestAttempt(attemptId: string, _timeSpent = 0): an
       correctOptionText: correctOptionObj?.optionText || '',
       isCorrect,
       status: qStatus,
-      explanation: q.explanation || 'Review concepts thoroughly for better conceptual clarity.',
+      explanation: q.explanation || fullQ?.explanation || 'Review concepts thoroughly for better conceptual clarity.',
       timeSpent: tSpent,
       isMarked: Boolean(userResp?.isMarked),
       isBookmarked: false,
-      options: q.options || [],
+      options: sourceOptions || [],
     };
   });
 
@@ -772,7 +760,6 @@ export function submitFallbackTestAttempt(attemptId: string, _timeSpent = 0): an
   const finalScore = Math.max(0, Math.round(totalScore * 100) / 100);
   const totalMarks = testFull.totalMarks || 100;
   const percentage = Math.round((finalScore / totalMarks) * 100);
-  const percentile = Math.min(99.4, Math.max(45, Math.round((percentage * 1.05) * 10) / 10));
 
   // Compute accuracy for sections
   Object.values(sectionBreakdown).forEach((sec: any) => {
@@ -805,11 +792,11 @@ export function submitFallbackTestAttempt(attemptId: string, _timeSpent = 0): an
       wrongCount,
       unansweredCount,
       totalQuestions: questionsList.length,
-      rank: Math.floor(Math.random() * 30) + 10,
-      percentile,
-      totalTakers: 1420,
-      highestScore: Math.round(totalMarks * 0.94),
-      avgScore: Math.round(totalMarks * 0.58),
+      rank: null,
+      percentile: null,
+      totalTakers: null,
+      highestScore: null,
+      avgScore: null,
     },
     subjectAnalysis: Object.values(sectionBreakdown),
     questions: reviewQuestions,
@@ -889,6 +876,7 @@ export function getFallbackTestResult(attemptId: string): any {
     }
   } catch {}
 
-  // Generate a realistic full result
-  return submitFallbackTestAttempt(attemptId);
+  // No locally stored result for this attempt id: return null so callers can
+  // show an honest "result not found" state instead of an invented scorecard.
+  return null;
 }

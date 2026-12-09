@@ -23,9 +23,7 @@ export const MyTestsPage: React.FC = () => {
 
     async function loadAttempts() {
       try {
-        const token = localStorage.getItem('abhi_token');
         const headers: Record<string, string> = {};
-        if (token) headers['Authorization'] = `Bearer ${token}`;
 
         const params = new URLSearchParams();
         if (activeTab !== 'All') params.set('status', activeTab);

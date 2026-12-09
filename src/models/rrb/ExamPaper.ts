@@ -5,7 +5,7 @@
  */
 
 import { BaseQuestion } from './Question';
-import { IScoringStrategy, RrbNtpcScoringStrategy } from './ScoringStrategy';
+import { IScoringStrategy, RrbNtpcScoringStrategy, ScoreBreakdown } from './ScoringStrategy';
 
 export interface ExamPaperProps {
   id: string;
@@ -60,7 +60,7 @@ export class ExamPaper {
     this._totalMarks = props.totalMarks;
     this._negativeMarks = props.negativeMarks;
     this._difficulty = props.difficulty;
-    this._questions = props.questions;
+    this._questions = [...props.questions];
     this._scoringStrategy = props.scoringStrategy || new RrbNtpcScoringStrategy();
   }
 
@@ -79,6 +79,29 @@ export class ExamPaper {
   public get difficulty(): string { return this._difficulty; }
   public get questions(): BaseQuestion[] { return [...this._questions]; }
   public get questionCount(): number { return this._questions.length; }
+  public get scoringStrategy(): IScoringStrategy { return this._scoringStrategy; }
+
+  /**
+   * Score a set of answers through the injected IScoringStrategy.
+   * `answers` maps questionId -> selected option key (missing/null = unattempted).
+   * This is the call site that actually invokes the Strategy pattern.
+   */
+  public evaluate(answers: Record<string, string | null | undefined>): ScoreBreakdown {
+    let correct = 0;
+    let wrong = 0;
+    for (const q of this._questions) {
+      const selected = answers[q.id];
+      if (!selected) continue;
+      if (q.isAnswerCorrect(selected)) correct++;
+      else wrong++;
+    }
+    return this._scoringStrategy.calculateScore(this._questions.length, correct, wrong, this._totalMarks);
+  }
+
+  /** Alias with an explicit name for callers that think in answer-sheets. */
+  public scoreAnswers(answers: Record<string, string | null | undefined>): ScoreBreakdown {
+    return this.evaluate(answers);
+  }
 
   // --- Domain Logic Methods ---
   public getQuestionsBySection(sectionName: string): BaseQuestion[] {
@@ -215,7 +238,7 @@ export class ExamPaperBuilder {
       throw new Error('ExamPaperBuilder: Title is required to build ExamPaper.');
     }
 
-    return new ExamPaper({
+    const paper = new ExamPaper({
       id: this._id,
       title: this._title,
       description: this._description,
@@ -231,5 +254,13 @@ export class ExamPaperBuilder {
       questions: this._questions,
       scoringStrategy: this._scoringStrategy,
     });
+    // Reset so reusing this builder cannot leak the previous paper's
+    // questions/metadata into the next build.
+    this._id = '';
+    this._title = '';
+    this._description = '';
+    this._questions = [];
+    this._scoringStrategy = new RrbNtpcScoringStrategy();
+    return paper;
   }
 }

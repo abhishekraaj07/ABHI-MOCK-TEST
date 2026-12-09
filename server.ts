@@ -2,6 +2,7 @@ import express from 'express';
 import path from 'path';
 import cookieParser from 'cookie-parser';
 import dotenv from 'dotenv';
+import { logger } from './server/lib/logger';
 import { createServer as createViteServer } from 'vite';
 
 import authRoutes from './server/routes/auth';
@@ -31,6 +32,11 @@ dotenv.config();
 
 async function startServer() {
   const app = express();
+  // Trust exactly one proxy hop (e.g. Cloudflare / the single reverse proxy in
+  // front of this app). With `trust proxy = 1`, Express sets req.ip from the
+  // X-Forwarded-For entry added by that trusted hop only, so clients cannot
+  // spoof req.ip (and therefore rate-limit keys) beyond the trusted hop.
+  app.set('trust proxy', 1);
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
   // Strict CORS Middleware (§Phase 3)
@@ -93,7 +99,7 @@ async function startServer() {
   app.use('/api/auth/login', authRateLimiter);
   app.use('/api/auth/register', authRateLimiter);
   app.use('/api/auth/guest-session', authRateLimiter);
-  app.use('/api/auth/firebase-sync', authRateLimiter);
+  app.use('/api/auth/supabase-sync', authRateLimiter);
   app.use('/api/auth/change-password', authRateLimiter);
   app.use('/api/auth', authRoutes);
 
@@ -120,6 +126,14 @@ async function startServer() {
   app.use('/api/daily-challenge/submit', submitRateLimiter);
   app.use('/api/daily-challenge', dailyChallengeRoutes);
 
+  // Unknown /api/* paths must return a JSON 404, never the SPA HTML.
+  app.use('/api', (_req, res) => {
+    res.status(404).json({
+      success: false,
+      error: { code: 'NOT_FOUND', message: 'API endpoint not found.' },
+    });
+  });
+
   // Vite middleware in dev or static files in production
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
@@ -139,11 +153,11 @@ async function startServer() {
   app.use(errorHandler);
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Server running on http://0.0.0.0:${PORT}`);
+    logger.info(`Server running on http://0.0.0.0:${PORT}`);
   });
 }
 
 startServer().catch((err) => {
-  console.error('Failed to start server:', err);
+  logger.error('Failed to start server:', err instanceof Error ? err.message : err);
   process.exit(1);
 });

@@ -1,5 +1,6 @@
 import { Router, Response } from 'express';
 import { prisma } from '../db';
+import { logger } from '../lib/logger';
 import { AuthRequest, authenticate } from '../middleware/auth';
 
 const router = Router();
@@ -12,6 +13,7 @@ router.get('/', authenticate, async (req: AuthRequest, res: Response) => {
     // Fetch all completed attempts with tests, subjects, topics, and answers
     const completedAttempts = await prisma.attempt.findMany({
       where: { userId, status: 'COMPLETED' },
+      take: 1000,
       include: {
         test: {
           include: {
@@ -286,8 +288,8 @@ router.get('/', authenticate, async (req: AuthRequest, res: Response) => {
       insights,
     });
   } catch (error) {
-    console.error('Error fetching analytics:', error);
-    return res.status(500).json({ error: 'Failed to retrieve analytics data.' });
+    logger.error('Error fetching analytics:', error);
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to retrieve analytics data.' } });
   }
 });
 
@@ -298,6 +300,7 @@ router.get('/wrong-questions', authenticate, async (req: AuthRequest, res: Respo
     const { subject, difficulty } = req.query;
 
     const wrongAnswers = await prisma.attemptAnswer.findMany({
+      take: 1000,
       where: {
         attempt: { userId, status: 'COMPLETED' },
         isCorrect: false,
@@ -374,8 +377,8 @@ router.get('/wrong-questions', authenticate, async (req: AuthRequest, res: Respo
       totalMistakes: wrongQuestions.length,
     });
   } catch (error) {
-    console.error('Error fetching wrong questions notebook:', error);
-    return res.status(500).json({ error: 'Failed to retrieve wrong questions.' });
+    logger.error('Error fetching wrong questions notebook:', error);
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to retrieve wrong questions.' } });
   }
 });
 

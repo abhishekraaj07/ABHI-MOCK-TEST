@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../db';
+import { logger } from '../lib/logger';
 
 export interface AuthUser {
   id: string;
@@ -22,12 +23,12 @@ function resolveJwtSecret(): string {
     return envSecret;
   }
   if (process.env.NODE_ENV === 'production') {
-    console.error('FATAL: JWT_SECRET environment variable is required in production.');
+    logger.error('FATAL: JWT_SECRET environment variable is required in production.');
     process.exit(1);
   }
   // Development only: generate a random per-session secret
   const devSecret = crypto.randomBytes(32).toString('hex');
-  console.warn('WARNING: No JWT_SECRET set. Using random per-session secret (dev only). Sessions will not survive restarts.');
+  logger.warn('WARNING: No JWT_SECRET set. Using random per-session secret (dev only). Sessions will not survive restarts.');
   return devSecret;
 }
 
@@ -46,7 +47,7 @@ export function signToken(user: AuthUser): string {
   return jwt.sign(
     { id: user.id, email: user.email, name: user.name, role: user.role, isGuest: Boolean(user.isGuest) },
     JWT_SECRET,
-    { expiresIn: '7d' }
+    { expiresIn: '7d', algorithm: 'HS256' }
   );
 }
 
@@ -71,7 +72,7 @@ export async function authenticate(req: AuthRequest, res: Response, next: NextFu
       });
     }
 
-    const decoded = jwt.verify(token, JWT_SECRET) as any;
+    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) as any;
     const user = await prisma.user.findUnique({
       where: { id: decoded.id },
       select: { id: true, name: true, email: true, role: true, isGuest: true },
@@ -110,7 +111,7 @@ export async function optionalAuth(req: AuthRequest, res: Response, next: NextFu
     }
 
     if (token) {
-      const decoded = jwt.verify(token, JWT_SECRET) as any;
+      const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) as any;
       const user = await prisma.user.findUnique({
         where: { id: decoded.id },
         select: { id: true, name: true, email: true, role: true, isGuest: true },

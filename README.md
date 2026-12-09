@@ -28,7 +28,7 @@
 **ABHI MOCK TEST** is a full-stack mock test and diagnostic platform built for university students and competitive exam aspirants. It ships with **620 curated questions across 45 tests and 8 exam tracks**—including **BCA 5th Semester (CCSU)** (400 syllabus-aligned questions), **RRB NTPC (UG) 2026 (CEN 07/2026)**, **SBI PO**, **IBPS PO**, **SSC CGL**, **RBI Grade B**, **RRB PO**, and **SBI Clerk**.
 
 The application supports two deployment targets from a single repository:
-1. **Full-Stack Node.js + Express + Prisma** (`server.ts` + SQLite/PostgreSQL) with JWT cookie auth, Firebase Google sign-in, persistent attempts, and admin CRUD.
+1. **Full-Stack Node.js + Express + Prisma** (`server.ts` + SQLite/PostgreSQL) with JWT cookie auth for native accounts, Supabase Auth (Google OAuth + email) when configured, guest mode, persistent attempts, and admin CRUD.
 2. **Cloudflare Pages + Pages Functions Edge API** (`functions/api/[[path]].ts`), serving static SPA assets globally with edge API parity for exams, tests, practice feedback, daily challenges, and Gemini mentoring.
 
 > **Unified repository (Dec 2026):** This repo is the single merged home of the earlier `Mock_test`, `ABHI-MOCK-TEST`, and `ABHI-MOCK-TESting` codebases — deduplicated, with the RRB NTPC practice categories restored (620 questions / 45 tests / 11 practice categories) and the Express seed loading the full dataset. Verified: 77/77 tests passing, TypeScript 0 errors, production build succeeds.
@@ -127,7 +127,7 @@ ABHI-MOCK-TEST/
 │   │   ├── api.ts                 # Client API wrapper
 │   │   ├── dbData.json            # Bundled edge dataset (620 questions, 45 tests, 11 categories)
 │   │   ├── fallbackData.ts        # Offline/local fallback data provider
-│   │   ├── firebase.ts            # Firebase Auth client setup
+│   │   ├── supabase.ts            # Supabase Auth client setup
 │   │   └── logger.ts              # Structured client logger
 │   ├── models/rrb/                # RRB NTPC OOP models (ExamPaper, QuestionFactory, ScoringStrategy)
 │   ├── pages/                     # 27 React pages (LiveTestEnginePage, ResultPage, AdminPage...)
@@ -182,6 +182,11 @@ JWT_SECRET="replace_with_a_64_hex_char_random_secret"
 ADMIN_EMAIL="admin@abhimocktest.com"
 ADMIN_PASSWORD="YourStrongAdminPassword123!"
 GEMINI_API_KEY="your_google_gemini_api_key_here"
+# Supabase Auth (optional — Google OAuth + email sign-in when configured)
+SUPABASE_URL="https://your-project-ref.supabase.co"
+SUPABASE_ANON_KEY="your-supabase-anon-key"
+VITE_SUPABASE_URL="https://your-project-ref.supabase.co"
+VITE_SUPABASE_ANON_KEY="your-supabase-anon-key"
 ```
 
 ### 4. Generate Prisma Client & Seed Database
@@ -276,7 +281,7 @@ npx wrangler pages secret put GEMINI_API_KEY --project-name=abhi-mock-test
 ### Key Safeguards
 1. **No Hardcoded Admin Escalation:** Admin privileges come exclusively from database roles seeded via `ADMIN_EMAIL` / `ADMIN_PASSWORD`.
 2. **HTTP-Only Cookie Sessions:** JWTs are issued via `httpOnly`, `SameSite=Lax` cookies (`AUTH_COOKIE_OPTIONS`).
-3. **Firebase / Google Token Verification:** Server-side ID token validation via Google OAuth2 `tokeninfo` and Firebase JWT checks.
+3. **Supabase Auth Verification:** Google OAuth and email sign-in run through Supabase Auth when configured; the Express server verifies the Supabase session server-side before linking it to the local account. Native email/password accounts use the JWT cookie flow, and guest mode needs no external provider.
 4. **Practice-Only Explicit Feedback:** Answer keys remain stripped on active test load and auto-save; feedback is returned only on explicit Practice submissions (`submitAnswer: true`).
 5. **Strict Origin CORS:** Controlled by `ALLOWED_ORIGINS` (defaults to local Vite/Express origins and `https://abhi-mock-test.pages.dev`). Add any additional production domain to `ALLOWED_ORIGINS` when pointing an Express backend to it.
 
@@ -308,7 +313,7 @@ After running `npm run seed`, the following accounts are available locally:
 | Role | Email | Password | Access |
 |---|---|---|---|
 | **Administrator** | `ADMIN_EMAIL` (default `admin@abhimocktest.com`) | Value of `ADMIN_PASSWORD` in `.env` | Admin console, bulk import, dispute resolution |
-| **Student (Demo)** | `student@abhimocktest.com` | `Student123!` | Mock tests, Practice mode, Mistake Notebook, AI mentor |
+| **Student (Demo)** | `student@abhimocktest.com` | Value of `SEED_STUDENT_PASSWORD` in `.env` (documented dev fallback `Student123!` when unset) | Mock tests, Practice mode, Mistake Notebook, AI mentor |
 
 ---
 
@@ -317,7 +322,7 @@ After running `npm run seed`, the following accounts are available locally:
 - **Frontend:** React 19, TypeScript 5.8, Vite 6, Tailwind CSS v4, Motion (`motion`), Lucide React, Recharts 3
 - **Backend:** Node.js 22, Express 4, `tsx`, Zod v4, `jsonwebtoken`, `bcryptjs`, `cookie-parser`
 - **Edge & Hosting:** Cloudflare Pages & Pages Functions (`wrangler` 4)
-- **Database & Auth:** Prisma ORM 6.4 (SQLite dev / PostgreSQL prod), Firebase Auth 12
+- **Database & Auth:** Prisma ORM 6.4 (SQLite dev / PostgreSQL prod), Supabase Auth (Google OAuth + email, when configured) alongside native JWT-cookie accounts and guest mode
 - **AI Engine:** Google Gemini SDK (`@google/genai` 2.4)
 - **Testing:** Node.js Native Test Runner (`node:test`, `node:assert/strict` via `tsx --test`)
 
@@ -326,3 +331,9 @@ After running `npm run seed`, the following accounts are available locally:
 <div align="center">
 Built with ❤️ for university and competitive exam aspirants by <a href="https://github.com/abhishekraaj07">Abhishek Sharma</a>.
 </div>
+
+---
+
+## Data source of truth
+
+`src/lib/dbData.json` is the master dataset. `prisma/seed.ts` loads it into the database for the Express runtime; the Cloudflare Pages edge serves it directly. Edit `dbData.json` — do not regenerate it with the deprecated scripts in `scripts/`.

@@ -28,7 +28,7 @@ interface DailyChallengeData {
     description: string;
     durationMinutes: number;
     totalQuestions: number;
-    totalParticipants: number;
+    totalParticipants: number | null;
   };
   questions: {
     id: string;
@@ -93,9 +93,7 @@ export const DailyChallengePage: React.FC = () => {
   const fetchChallenge = async () => {
     try {
       setLoading(true);
-      const token = localStorage.getItem('abhi_token');
       const headers: Record<string, string> = {};
-      if (token) headers['Authorization'] = `Bearer ${token}`;
 
       const res = await apiFetch('/api/daily-challenge', { headers });
       if (!res.ok) {
@@ -174,11 +172,9 @@ export const DailyChallengePage: React.FC = () => {
     }));
 
     try {
-      const token = localStorage.getItem('abhi_token');
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
       };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
 
       const res = await apiFetch('/api/daily-challenge/submit', {
         method: 'POST',
@@ -278,12 +274,14 @@ export const DailyChallengePage: React.FC = () => {
                   <strong>{data.challenge.totalQuestions} Questions</strong> Rapid Fire
                 </span>
               </div>
-              <div className="flex items-center gap-2">
-                <Users size={16} className="text-emerald-500" />
-                <span>
-                  <strong>{data.challenge.totalParticipants} Candidates</strong> Competed Today
-                </span>
-              </div>
+              {data.challenge.totalParticipants != null && (
+                <div className="flex items-center gap-2">
+                  <Users size={16} className="text-emerald-500" />
+                  <span>
+                    <strong>{data.challenge.totalParticipants} Candidates</strong> Competed Today
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* CTA Button */}

@@ -44,7 +44,7 @@ export class QuestionFactory {
   public static createQuestion(input: RawQuestionInput): BaseQuestion {
     // 1. Instantiate domain Option objects
     const options = input.options.map((opt) =>
-      Option.create(opt.optionKey, opt.optionText, Boolean(opt.isCorrect), opt.id)
+      Option.create(opt.optionKey, opt.optionText, Boolean(opt.isCorrect), opt.id, input.id)
     );
 
     const baseProps = {
@@ -83,11 +83,24 @@ export class QuestionFactory {
       });
     }
 
-    // Default to General Awareness (General Science, Railways GK, Polity, History, etc.)
-    return new GeneralAwarenessQuestion({
-      ...baseProps,
-      domainArea: input.domainArea ?? 'General Science',
-    });
+    if (
+      subjectLower.includes('awareness') ||
+      subjectLower.includes('general science') ||
+      subjectLower.includes('gk') ||
+      subjectLower.includes('current affairs')
+    ) {
+      return new GeneralAwarenessQuestion({
+        ...baseProps,
+        domainArea: input.domainArea ?? 'General Science',
+      });
+    }
+
+    // No silent default: an unknown/renamed subject must fail loudly instead
+    // of being misclassified as General Awareness.
+    throw new Error(
+      `QuestionFactory: unknown subject '${input.subjectName}' for question [${input.id}]; ` +
+        'expected a Mathematics/Quantitative, Reasoning/Intelligence/Logic, or General Awareness/Science subject.'
+    );
   }
 
   /**

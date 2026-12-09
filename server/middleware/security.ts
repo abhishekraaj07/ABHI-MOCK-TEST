@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { logger } from '../lib/logger';
 
 interface RateLimitRecord {
   count: number;
@@ -31,11 +32,11 @@ export function createRateLimiter(options: {
   }
 
   return (req: Request, res: Response, next: NextFunction) => {
-    const key = options.keyGenerator
-      ? options.keyGenerator(req)
-      : (req.headers['x-forwarded-for'] as string)?.split(',')[0].trim() ||
-        req.socket.remoteAddress ||
-        'unknown-ip';
+    // Use req.ip only: Express derives it from the socket address, honouring
+    // X-Forwarded-For only for the trusted proxy hops configured via
+    // `app.set('trust proxy', 1)` in server.ts. Trusting the raw
+    // X-Forwarded-For header here would let any client spoof its rate-limit key.
+    const key = options.keyGenerator ? options.keyGenerator(req) : req.ip || 'unknown-ip';
 
     const now = Date.now();
     const record = store.get(key);
@@ -90,12 +91,12 @@ export function securityHeaders(req: Request, res: Response, next: NextFunction)
   res.setHeader(
     'Content-Security-Policy',
     "default-src 'self'; " +
-      "script-src 'self' 'unsafe-inline' https://apis.google.com https://*.firebaseapp.com; " +
+      "script-src 'self' 'unsafe-inline'; " +
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
       "font-src 'self' https://fonts.gstatic.com data:; " +
       "img-src 'self' data: https: blob:; " +
-      "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.pages.dev http://localhost:* ws://localhost:*; " +
-      "frame-src 'self' https://*.firebaseapp.com; " +
+      "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.pages.dev http://localhost:* ws://localhost:*; " +
+      "frame-src 'self'; " +
       "object-src 'none'; " +
       "base-uri 'self';"
   );
@@ -169,7 +170,7 @@ export function errorHandler(
   res: Response,
   _next: NextFunction
 ) {
-  console.error('Unhandled Server Error:', err);
+  logger.error('Unhandled Server Error:', err instanceof Error ? err.message : err);
 
   const status = typeof err.status === 'number' && err.status >= 400 && err.status < 600
     ? err.status

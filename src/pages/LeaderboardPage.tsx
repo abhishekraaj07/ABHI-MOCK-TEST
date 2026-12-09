@@ -8,6 +8,7 @@ import { Exam, LeaderboardEntry } from '../types';
 
 export const LeaderboardPage: React.FC = () => {
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [period, setPeriod] = useState<string>('All-Time');
   const [exam, setExam] = useState<string>('All');
@@ -36,18 +37,28 @@ export const LeaderboardPage: React.FC = () => {
     let isMounted = true;
     async function fetchLeaderboard() {
       setLoading(true);
+      setLoadError(null);
       try {
         const params = new URLSearchParams();
         if (period !== 'All-Time') params.set('period', period);
         if (exam !== 'All') params.set('exam', exam);
 
+        // Leaderboard entries are real user data from the API only — they
+        // are never generated locally.
         const res = await apiFetch(`/api/leaderboard?${params.toString()}`);
         if (res.ok && isMounted) {
           const json = await res.json();
           setLeaderboard(json.leaderboard || []);
+        } else if (isMounted) {
+          setLeaderboard([]);
+          setLoadError('The leaderboard could not be loaded from the server. Rankings are only available when the live API is reachable.');
         }
       } catch (e) {
-        logger.warn('Leaderboard fetch deferred:', e);
+        logger.warn('Leaderboard fetch failed:', e);
+        if (isMounted) {
+          setLeaderboard([]);
+          setLoadError('The leaderboard could not be loaded. Please check your connection and try again.');
+        }
       } finally {
         if (isMounted) {
           setLoading(false);
@@ -111,6 +122,10 @@ export const LeaderboardPage: React.FC = () => {
       {/* Leaderboard Table */}
       {loading ? (
         <div className="py-20 text-center text-sm opacity-60">Computing rank percentiles...</div>
+      ) : loadError ? (
+        <div className="rounded border border-[var(--line)] bg-[var(--surface)] py-16 text-center text-xs opacity-70 px-6">
+          {loadError}
+        </div>
       ) : leaderboard.length === 0 ? (
         <div className="rounded border border-[var(--line)] bg-[var(--surface)] py-16 text-center text-xs opacity-60">
           No test completions recorded for this timeframe yet.

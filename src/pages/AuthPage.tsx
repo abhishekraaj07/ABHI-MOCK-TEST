@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useRouter, Link } from '../contexts/RouterContext';
 import { useAuth } from '../contexts/AuthContext';
 import { Wordmark } from '../components/Wordmark';
-import { isFirebaseConfigured } from '../lib/firebase';
+import { isSupabaseConfigured } from '../lib/supabase';
 import { Lock, Mail, User, ShieldCheck, UserCheck, Sparkles, LogIn, Eye, EyeOff, CheckCircle2 } from 'lucide-react';
 
 export const AuthPage: React.FC<{ mode: 'login' | 'register' }> = ({ mode }) => {
@@ -152,7 +152,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'register' }> = ({ mode }) => 
 
         {/* Main Auth Form Card */}
         <div className="rounded border border-[var(--line)] bg-[var(--surface)] p-6 sm:p-8 space-y-5 shadow-xs">
-          {/* Google Sign-In with Firebase Auth button */}
+          {/* Google Sign-In via Supabase OAuth button */}
           <div>
             <button
               type="button"
@@ -181,9 +181,9 @@ export const AuthPage: React.FC<{ mode: 'login' | 'register' }> = ({ mode }) => 
               </svg>
               <span>{googleSubmitting ? 'Authenticating with Google...' : 'Continue with Google'}</span>
             </button>
-            {!isFirebaseConfigured && (
+            {!isSupabaseConfigured && (
               <p className="mt-1.5 text-center text-[11px] text-[var(--ink)] opacity-60">
-                Google Sign-In requires Firebase configuration. Use{' '}
+                Google Sign-In is not configured on this deployment. Use{' '}
                 <button
                   type="button"
                   onClick={handleGuestLogin}

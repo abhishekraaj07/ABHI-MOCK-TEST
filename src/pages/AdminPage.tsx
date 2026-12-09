@@ -32,6 +32,7 @@ export const AdminPage: React.FC = () => {
   const [questions, setQuestions] = useState<any[]>([]);
   const [usersList, setUsersList] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [adminUnavailable, setAdminUnavailable] = useState(false);
 
   // Bulk Import state
   const [importFormat, setImportFormat] = useState<'csv' | 'json'>('csv');
@@ -73,8 +74,6 @@ export const AdminPage: React.FC = () => {
   // Questions filter
   const [qSearch, setQSearch] = useState('');
 
-  const token = localStorage.getItem('abhi_token');
-
   useEffect(() => {
     if (authLoading) return;
     if (!user) {
@@ -89,7 +88,6 @@ export const AdminPage: React.FC = () => {
     async function loadAdminData() {
       try {
         const headers: Record<string, string> = {};
-        if (token) headers['Authorization'] = `Bearer ${token}`;
 
         const [statsRes, testsRes, qRes, usersRes, examsRes, reportsRes] = await Promise.all([
           fetch('/api/admin/stats', { headers, credentials: 'include' }),
@@ -100,6 +98,9 @@ export const AdminPage: React.FC = () => {
           fetch('/api/reports', { headers, credentials: 'include' }),
         ]);
 
+        // The edge/static deployment does not serve /api/admin/* — surface that
+        // honestly instead of rendering empty tables that look like real data.
+        if (!statsRes.ok) setAdminUnavailable(true);
         if (statsRes.ok) setStats(await statsRes.json());
         if (testsRes.ok) {
           const d = await testsRes.json();
@@ -135,13 +136,14 @@ export const AdminPage: React.FC = () => {
         }
       } catch (e) {
         logger.error(e);
+        setAdminUnavailable(true);
       } finally {
         setLoading(false);
       }
     }
 
     loadAdminData();
-  }, [user, token, navigate]);
+  }, [user, navigate]);
 
   // When exam selection changes in new test modal
   const handleExamChange = (examId: string) => {
@@ -176,7 +178,6 @@ export const AdminPage: React.FC = () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           title: newTestTitle,
@@ -215,7 +216,6 @@ export const AdminPage: React.FC = () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           questionText: qText,
@@ -258,7 +258,7 @@ export const AdminPage: React.FC = () => {
     try {
       const res = await fetch(`/api/admin/tests/${testId}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
+        credentials: 'include',
       });
       if (res.ok) {
         setTests((prev) => prev.filter((t) => t.id !== testId));
@@ -284,7 +284,6 @@ export const AdminPage: React.FC = () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify(payload),
       });
@@ -294,7 +293,7 @@ export const AdminPage: React.FC = () => {
       }
       setImportResult(data);
       // Reload questions
-      const qRes = await fetch('/api/admin/questions', { headers: { Authorization: `Bearer ${token}` } });
+      const qRes = await fetch('/api/admin/questions', { credentials: 'include' });
       if (qRes.ok) {
         const qData = await qRes.json();
         setQuestions(qData.questions || []);
@@ -316,7 +315,6 @@ export const AdminPage: React.FC = () => {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ status }),
       });
@@ -393,6 +391,18 @@ export const AdminPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {adminUnavailable && (
+        <div className="rounded border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-4 flex items-start gap-3 text-amber-900 dark:text-amber-200">
+          <AlertTriangle size={18} className="mt-0.5 shrink-0" />
+          <div className="text-xs leading-relaxed">
+            <span className="font-bold">Admin console requires the full backend deployment.</span>{' '}
+            The admin API is not available on this deployment, so live platform data cannot be
+            loaded and nothing shown below is live data. Deploy the Express backend to use the
+            management console.
+          </div>
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex border-b border-[var(--line)] gap-6 overflow-x-auto">

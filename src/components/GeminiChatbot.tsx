@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Markdown from 'react-markdown';
 import { useAuth } from '../contexts/AuthContext';
-import { persistChatMessageToFirestore } from '../lib/firebase';
 import { logger } from '../lib/logger';
 import {
   Sparkles,
@@ -142,7 +141,6 @@ export const GeminiChatbot: React.FC<GeminiChatbotProps> = ({
   const [inputPrompt, setInputPrompt] = useState<string>('');
   const [sending, setSending] = useState<boolean>(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [chatId] = useState<string>(() => `chat_${Date.now()}`);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -199,11 +197,7 @@ export const GeminiChatbot: React.FC<GeminiChatbotProps> = ({
     setInputPrompt('');
     setSending(true);
 
-    // Persist to Firestore if user is authenticated
-    if (user?.id) {
-      persistChatMessageToFirestore(user.id, chatId, userMessage);
-    }
-
+    // Chat history is kept in this session only (no external persistence).
     try {
       // Build conversation history for multi-turn chat (excluding the initial static system greeting if it was local)
       const chatPayload = newMessages.map((m) => ({
@@ -240,22 +234,19 @@ export const GeminiChatbot: React.FC<GeminiChatbotProps> = ({
       };
 
       setMessages((prev) => [...prev, modelMessage]);
-
-      // Persist model response to Firestore
-      if (user?.id) {
-        persistChatMessageToFirestore(user.id, chatId, modelMessage);
-      }
     } catch (err: unknown) {
-      logger.warn('Chat network notice, activating pedagogical engine:', err);
-      const fallbackAdvice: ChatMessage = {
-        id: `msg_model_${Date.now()}`,
+      // Honest failure: never present canned content as an AI reply. Show a
+      // clearly-labelled service-unavailable notice instead.
+      logger.warn('Chat request failed:', err);
+      const errorNotice: ChatMessage = {
+        id: `msg_error_${Date.now()}`,
         role: 'model',
-        content: `### AI Exam Mentor Strategy & Shortcuts\n\n- **Accuracy First:** Under negative marking (-0.25), guessing 4 questions and getting 1 right leaves you at **0.0 net marks**.\n- **Speed Technique:** Attempt quadratic sign-rule (+/-) questions and syllogisms within 20-30 seconds each.\n- **Daily Practice:** Complete today's **Daily Sprint Challenge** to keep your streak active.\n\n*(Diagnostic Mentor Mode active)*`,
-        model: `${activeModel} (Mentor Engine)`,
+        content: `⚠️ **The AI mentor service is unavailable right now.**\n\nYour question was not answered — the Gemini service could not be reached from this deployment. Please try again later, or continue with the topic practice drills and your Mistake Notebook in the meantime.`,
+        model: 'service-notice',
         persona: activePersonaId,
         timestamp: Date.now(),
       };
-      setMessages((prev) => [...prev, fallbackAdvice]);
+      setMessages((prev) => [...prev, errorNotice]);
     } finally {
       setSending(false);
       setTimeout(() => inputRef.current?.focus(), 50);
@@ -274,10 +265,14 @@ export const GeminiChatbot: React.FC<GeminiChatbotProps> = ({
     setMessages([greeting]);
   };
 
-  const handleCopy = (content: string, id: string) => {
-    navigator.clipboard.writeText(content);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 2000);
+  const handleCopy = async (content: string, id: string) => {
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(null), 2000);
+    } catch (err) {
+      logger.warn('Clipboard copy failed:', err);
+    }
   };
 
   const PersonaIcon = currentPersona.icon;

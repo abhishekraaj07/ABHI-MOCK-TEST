@@ -1,5 +1,6 @@
 import { Router, Response } from 'express';
 import { prisma } from '../db';
+import { logger } from '../lib/logger';
 import { AuthRequest, authenticate } from '../middleware/auth';
 
 const router = Router();
@@ -11,6 +12,7 @@ router.get('/', authenticate, async (req: AuthRequest, res: Response) => {
 
     const bookmarks = await prisma.bookmark.findMany({
       where: { userId },
+      take: 1000,
       include: {
         question: {
           include: {
@@ -45,8 +47,8 @@ router.get('/', authenticate, async (req: AuthRequest, res: Response) => {
 
     return res.json({ bookmarks: formatted });
   } catch (error) {
-    console.error('Error fetching bookmarks:', error);
-    return res.status(500).json({ error: 'Failed to load bookmarks.' });
+    logger.error('Error fetching bookmarks:', error);
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to load bookmarks.' } });
   }
 });
 
@@ -57,30 +59,47 @@ router.post('/', authenticate, async (req: AuthRequest, res: Response) => {
     const { questionId } = req.body;
 
     if (!questionId) {
-      return res.status(400).json({ error: 'Question ID is required.' });
+      return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Question ID is required.' } });
     }
 
-    const existing = await prisma.bookmark.findUnique({
-      where: {
-        userId_questionId: { userId, questionId },
-      },
+    const question = await prisma.question.findUnique({
+      where: { id: questionId },
+      select: { id: true },
+    });
+    if (!question) {
+      return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Question not found.' } });
+    }
+
+    // Atomic toggle inside a transaction; unique-constraint races are treated
+    // as already-in-desired-state instead of surfacing a 500.
+    const result = await prisma.$transaction(async (tx) => {
+      const existing = await tx.bookmark.findUnique({
+        where: { userId_questionId: { userId, questionId } },
+      });
+      if (existing) {
+        try {
+          await tx.bookmark.delete({ where: { id: existing.id } });
+        } catch (e: any) {
+          if (e?.code !== 'P2025') throw e;
+        }
+        return { bookmarked: false as const };
+      }
+      try {
+        const created = await tx.bookmark.create({ data: { userId, questionId } });
+        return { bookmarked: true as const, id: created.id };
+      } catch (e: any) {
+        if (e?.code === 'P2002') return { bookmarked: true as const };
+        throw e;
+      }
     });
 
-    if (existing) {
-      await prisma.bookmark.delete({
-        where: { id: existing.id },
-      });
+    if (!result.bookmarked) {
       return res.json({ bookmarked: false, message: 'Question removed from bookmarks.' });
     }
-
-    const created = await prisma.bookmark.create({
-      data: { userId, questionId },
-    });
-
-    return res.json({ bookmarked: true, id: created.id, message: 'Question bookmarked for revision.' });
+    return res.json({ bookmarked: true, id: (result as any).id, message: 'Question bookmarked for revision.' });
   } catch (error) {
-    console.error('Error toggling bookmark:', error);
-    return res.status(500).json({ error: 'Failed to update bookmark.' });
+    logger.error('Error toggling bookmark:', error);
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to update bookmark.' } });
   }
 });
 
@@ -100,8 +119,8 @@ router.delete('/:id', authenticate, async (req: AuthRequest, res: Response) => {
 
     return res.json({ success: true, message: 'Bookmark removed.' });
   } catch (error) {
-    console.error('Error deleting bookmark:', error);
-    return res.status(500).json({ error: 'Failed to remove bookmark.' });
+    logger.error('Error deleting bookmark:', error);
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to remove bookmark.' } });
   }
 });
 

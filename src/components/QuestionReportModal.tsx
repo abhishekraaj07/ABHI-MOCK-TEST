@@ -50,15 +50,11 @@ export const QuestionReportModal: React.FC<QuestionReportModalProps> = ({
 
     setSubmitting(true);
     try {
-      const token = localStorage.getItem('abhi_token');
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-
       const res = await apiFetch('/api/reports', {
         method: 'POST',
-        headers,
+        headers: {
+          'Content-Type': 'application/json',
+        },
         credentials: 'include',
         body: JSON.stringify({
           questionId,
@@ -68,9 +64,17 @@ export const QuestionReportModal: React.FC<QuestionReportModalProps> = ({
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.error || 'Failed to submit question report.');
+        // Never show a success state for a report the server did not accept.
+        if (res.status === 501) {
+          throw new Error("Couldn't submit — this deployment doesn't accept reports.");
+        }
+        const serverMsg =
+          data.error?.message ||
+          (typeof data.error === 'string' ? data.error : null) ||
+          'Failed to submit question report.';
+        throw new Error(serverMsg);
       }
 
       setSuccess(true);

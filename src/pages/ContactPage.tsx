@@ -6,9 +6,12 @@ export const ContactPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [subject, setSubject] = useState('General Feedback');
   const [message, setMessage] = useState('');
-  const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // This form does not send anything by itself: it composes a message in the
+  // visitor's own email app, addressed to the support inbox.
+  const SUPPORT_EMAIL = 'support@abhimocktest.com';
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -24,16 +27,12 @@ export const ContactPage: React.FC = () => {
       return;
     }
 
-    setSubmitting(true);
-
-    // Simulate reliable dispatch with immediate user feedback
-    setTimeout(() => {
-      setSubmitting(false);
-      setSubmitted(true);
-      setName('');
-      setEmail('');
-      setMessage('');
-    }, 600);
+    const mailSubject = encodeURIComponent(`[ABHI Mock Test] ${subject}`);
+    const mailBody = encodeURIComponent(
+      `Name: ${name.trim()}\nEmail: ${email.trim()}\nCategory: ${subject}\n\n${message.trim()}`
+    );
+    window.location.href = `mailto:${SUPPORT_EMAIL}?subject=${mailSubject}&body=${mailBody}`;
+    setSubmitted(true);
   };
 
   return (
@@ -112,14 +111,20 @@ export const ContactPage: React.FC = () => {
           <div className="md:col-span-7">
             <div className="rounded border border-[var(--line)] bg-[var(--surface)] p-6 sm:p-8 space-y-5">
               <h2 className="font-serif text-xl font-bold">Send a Direct Message</h2>
+              <p className="text-xs opacity-70">
+                This form opens your email app with the message pre-filled — nothing is sent
+                from this page itself. You can also write to us directly at{' '}
+                <span className="font-mono font-semibold">support@abhimocktest.com</span>.
+              </p>
 
               {submitted && (
                 <div className="rounded border border-green-200 dark:border-green-900 bg-green-50 dark:bg-green-950/40 p-4 flex items-start gap-3 text-xs text-green-800 dark:text-green-300">
                   <CheckCircle2 size={18} className="text-green-600 flex-shrink-0 mt-0.5" />
                   <div>
-                    <span className="font-bold">Thank you for your feedback!</span>
+                    <span className="font-bold">Your email app should now be open.</span>
                     <p className="mt-0.5 opacity-90">
-                      Your submission has been received. Our review team will examine your query.
+                      The message is addressed to support@abhimocktest.com — press send in your
+                      email app to deliver it. If nothing opened, email us directly at that address.
                     </p>
                   </div>
                 </div>
@@ -199,11 +204,10 @@ export const ContactPage: React.FC = () => {
                 <button
                   id="contact-submit-btn"
                   type="submit"
-                  disabled={submitting}
                   className="inline-flex items-center justify-center gap-2 rounded bg-[var(--accent)] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[var(--accent-hover)] transition-colors disabled:opacity-50"
                 >
                   <Send size={15} />
-                  <span>{submitting ? 'Submitting...' : 'Send Message'}</span>
+                  <span>Compose in Email App</span>
                 </button>
               </form>
             </div>

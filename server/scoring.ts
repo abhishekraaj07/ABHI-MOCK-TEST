@@ -23,6 +23,14 @@ export interface ItemizedScoreResult extends ScoreResult {
  * score(correctCount, wrongCount, marksPerQuestion, negativeMarksPerQuestion)
  * -> { score, percentage, accuracy }
  */
+/**
+ * NOTE (L3): Callers must resolve negativeMarks from the test record before
+ * calling (see attempts.ts submit, which passes test.negativeMarks per
+ * question). The 0.25 fallback for undefined/NaN negative marks is retained
+ * deliberately: existing tests pin that sanitisation behaviour
+ * (score(..., NaN, NaN) -> 0) and the documented negative-score behaviour
+ * (scores may go negative). Do not change it without updating callers/tests.
+ */
 export function score(
   correctCount: number,
   wrongCount: number,
@@ -75,6 +83,7 @@ export function scoreItemizedQuestions(
 
   for (const item of items) {
     const qMarks = typeof item.marks === 'number' && !isNaN(item.marks) ? Math.max(0, item.marks) : 1.0;
+    // Callers resolve undefined negativeMarks from the test record first (attempts.ts does); 0.25 is the pinned fallback for NaN/undefined (see note above).
     const qNeg = typeof item.negativeMarks === 'number' && !isNaN(item.negativeMarks) ? Math.max(0, item.negativeMarks) : 0.25;
     calculatedTotalPossible += qMarks;
 

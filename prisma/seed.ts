@@ -127,7 +127,13 @@ async function main() {
   console.log(`Admin user ready: ${adminUser.email}`);
 
   const studentEmail = 'student@abhimocktest.com';
-  const studentPasswordHash = await bcrypt.hash('Student123!', 10);
+  // Demo-student password comes from the environment; the literal below is a
+  // documented LOCAL DEV fallback only (never use it in a real deployment).
+  const studentPassword = process.env.SEED_STUDENT_PASSWORD || 'Student123!';
+  if (!process.env.SEED_STUDENT_PASSWORD) {
+    console.warn('WARNING: SEED_STUDENT_PASSWORD is not set — using the documented dev fallback password for the demo student account. Do NOT use this in production.');
+  }
+  const studentPasswordHash = await bcrypt.hash(studentPassword, 10);
   const studentUser = await prisma.user.upsert({
     where: { email: studentEmail },
     update: {

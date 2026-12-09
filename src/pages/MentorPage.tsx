@@ -28,7 +28,7 @@ export const MentorPage: React.FC = () => {
                 <Sparkles size={11} /> Gemini 3 Multimodal AI
               </span>
               <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
-                <Database size={11} /> Firestore Cloud Sync
+                <Database size={11} /> Session-Based Chat
               </span>
             </div>
             <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[var(--ink)]">
@@ -122,21 +122,23 @@ export const MentorPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Firestore Persistence Status */}
+          {/* Chat Persistence Status */}
           <div className="rounded-lg border border-[var(--line)] bg-[var(--surface)] p-4 space-y-2 text-xs">
             <div className="flex items-center gap-1.5 font-bold text-[var(--ink)]">
               <Database size={15} className="text-blue-500" />
-              Cloud Database Status
+              Chat History
             </div>
             <p className="text-[11px] opacity-70 leading-relaxed">
               {user ? (
                 <>
                   Logged in as <strong className="text-[var(--accent)]">{user.name}</strong>.
-                  Your conversation history and mock test attempts are securely synchronized with Firestore.
+                  Mentor conversations are kept for this session only; your mock test attempts
+                  and results are stored with your account.
                 </>
               ) : (
                 <>
-                  Guest mode active. Sign in with Google to automatically back up your conversation threads to Firestore.
+                  Guest mode active. Mentor conversations are kept for this session only and
+                  are not backed up to an account.
                 </>
               )}
             </p>

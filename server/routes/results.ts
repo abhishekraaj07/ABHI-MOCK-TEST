@@ -1,6 +1,8 @@
 import { Router, Response } from 'express';
 import { prisma } from '../db';
+import { logger } from '../lib/logger';
 import { AuthRequest, authenticate } from '../middleware/auth';
+import { calculatePercentile } from '../scoring';
 
 const router = Router();
 
@@ -46,12 +48,12 @@ router.get('/:id', authenticate, async (req: AuthRequest, res: Response) => {
     });
 
     if (!attempt) {
-      return res.status(404).json({ error: 'Evaluation result not found.' });
+      return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Evaluation result not found.' } });
     }
 
     // Security Authorization: verify ownership unless admin
     if (attempt.userId && (!req.user || (attempt.userId !== req.user.id && req.user.role !== 'ADMIN'))) {
-      return res.status(403).json({ error: 'Unauthorized to access this examination result.' });
+      return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Unauthorized to access this examination result.' } });
     }
 
     // Bookmarks for current user if logged in
@@ -77,10 +79,10 @@ router.get('/:id', authenticate, async (req: AuthRequest, res: Response) => {
     if (rankIndex !== -1) {
       rank = rankIndex + 1;
     }
-    const belowCount = allCompletedAttempts.filter((a) => a.score < attempt.score).length;
-    const percentile = totalTakers > 1
-      ? parseFloat(((belowCount / (totalTakers - 1)) * 100).toFixed(1))
-      : 100.0;
+    const percentile = calculatePercentile(
+      attempt.score,
+      allCompletedAttempts.map((a) => a.score)
+    );
 
     const highestScore = allCompletedAttempts.length > 0 ? allCompletedAttempts[0].score : attempt.score;
     const avgScore = allCompletedAttempts.length > 0
@@ -211,8 +213,8 @@ router.get('/:id', authenticate, async (req: AuthRequest, res: Response) => {
       questions: questionReviews,
     });
   } catch (error) {
-    console.error('Error fetching result:', error);
-    return res.status(500).json({ error: 'Failed to retrieve test analytics.' });
+    logger.error('Error fetching result:', error);
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to retrieve test analytics.' } });
   }
 });
 

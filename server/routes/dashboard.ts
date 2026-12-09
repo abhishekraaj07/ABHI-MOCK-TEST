@@ -1,5 +1,6 @@
 import { Router, Response } from 'express';
 import { prisma } from '../db';
+import { logger } from '../lib/logger';
 import { AuthRequest, authenticate } from '../middleware/auth';
 
 const router = Router();
@@ -12,6 +13,7 @@ router.get('/', authenticate, async (req: AuthRequest, res: Response) => {
     // 1. Fetch completed attempts
     const completedAttempts = await prisma.attempt.findMany({
       where: { userId, status: 'COMPLETED' },
+      take: 1000,
       include: {
         test: {
           include: {
@@ -211,8 +213,8 @@ router.get('/', authenticate, async (req: AuthRequest, res: Response) => {
         : null,
     });
   } catch (error) {
-    console.error('Error loading dashboard:', error);
-    return res.status(500).json({ error: 'Failed to retrieve dashboard analytics.' });
+    logger.error('Error loading dashboard:', error);
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to retrieve dashboard analytics.' } });
   }
 });
 

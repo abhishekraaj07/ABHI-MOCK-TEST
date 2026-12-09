@@ -5,7 +5,6 @@ export interface User {
   role: 'USER' | 'ADMIN';
   isGuest?: boolean;
   photoURL?: string | null;
-  firebaseUid?: string | null;
   createdAt?: string;
 }
 
@@ -171,12 +170,12 @@ export interface ResultData {
     examName: string;
     examSlug: string;
     subjectName: string;
-    durationMinutes: number;
-    totalMarks: number;
+    durationMinutes: number | null;
+    totalMarks: number | null;
     negativeMarks: number;
     startedAt: string;
     submittedAt: string;
-    timeTaken: number;
+    timeTaken: number | null;
     score: number;
     percentage: number;
     accuracy: number;
@@ -184,11 +183,13 @@ export interface ResultData {
     wrongCount: number;
     unansweredCount: number;
     totalQuestions: number;
-    rank: number;
-    percentile: number;
-    totalTakers: number;
-    highestScore: number;
-    avgScore: number;
+    // Cohort statistics are null when the backend has no cohort data for
+    // this attempt (the UI renders "—" instead of inventing numbers).
+    rank: number | null;
+    percentile: number | null;
+    totalTakers: number | null;
+    highestScore: number | null;
+    avgScore: number | null;
   };
   subjectAnalysis: SubjectAnalysisItem[];
   questions: QuestionReviewItem[];

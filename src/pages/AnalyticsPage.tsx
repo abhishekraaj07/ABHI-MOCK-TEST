@@ -92,6 +92,7 @@ export const AnalyticsPage: React.FC = () => {
   const { user, loading: authLoading } = useAuth();
   const { navigate } = useRouter();
   const [data, setData] = useState<AnalyticsData | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -103,21 +104,21 @@ export const AnalyticsPage: React.FC = () => {
 
     async function loadAnalytics() {
       try {
-        const token = localStorage.getItem('abhi_token');
-        const headers: Record<string, string> = {};
-        if (token) headers['Authorization'] = `Bearer ${token}`;
-
+        // Analytics are dynamic user data: failures surface honestly rather
+        // than falling back to invented metrics.
         const res = await apiFetch('/api/analytics', {
-          headers,
           credentials: 'include',
         });
 
         if (res.ok) {
           const json: AnalyticsData = await res.json();
           setData(json);
+        } else {
+          setLoadError('Analytics could not be loaded from the server. Please try again later.');
         }
       } catch (err) {
         logger.error('Failed to load analytics:', err);
+        setLoadError('Analytics could not be loaded. Please check your connection and try again.');
       } finally {
         setLoading(false);
       }
@@ -132,6 +133,20 @@ export const AnalyticsPage: React.FC = () => {
         <div className="flex items-center gap-3 text-sm text-[var(--ink)] opacity-70">
           <Loader2 className="animate-spin text-[var(--accent)]" size={20} />
           <span>Analyzing historical performance records...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!data && loadError) {
+    return (
+      <div className="mx-auto max-w-4xl px-4 py-16 text-center space-y-6">
+        <div className="mx-auto h-14 w-14 rounded-full bg-[var(--surface)] border border-[var(--line)] flex items-center justify-center text-[var(--accent)]">
+          <BarChart2 size={28} />
+        </div>
+        <div className="space-y-2">
+          <h1 className="font-serif text-3xl font-bold">Analytics Unavailable</h1>
+          <p className="text-sm opacity-75 max-w-md mx-auto">{loadError}</p>
         </div>
       </div>
     );

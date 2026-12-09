@@ -2,6 +2,29 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { evaluateAnswerFeedback, shouldRevealAnswerFeedback } from '../server/routes/attempts';
 import { onRequest as edgeOnRequest } from '../functions/api/[[path]]';
+import dbDataRaw from '../src/lib/dbData.json';
+
+// Ground truth derived from the shipped question bank (audit Tests F-04):
+// the Edge tests below used to hard-code attempt ids, the question id
+// 'bca-dbms-q026' and its answer key 'B'. They now look the tests/questions
+// up in dbData and use whatever key is actually stored, so a legitimate
+// content edit (fixing a key, renaming a test) no longer breaks the suite.
+const dbData = dbDataRaw as { testsWithQuestions: any[] };
+const practiceTestRT = (dbData.testsWithQuestions || []).find(
+  (t: any) => t.testType === 'Practice' && Array.isArray(t.questions) && t.questions.length > 0
+);
+const timedTestRT = (dbData.testsWithQuestions || []).find(
+  (t: any) => t.testType === 'Full Length' && Array.isArray(t.questions) && t.questions.length > 0
+);
+assert.ok(practiceTestRT, 'dbData must contain a Practice test with questions');
+assert.ok(timedTestRT, 'dbData must contain a Full Length test with questions');
+const practiceQuestionRT = practiceTestRT.questions[0];
+const practiceCorrectKeyRT = practiceQuestionRT.options.find((o: any) => o.isCorrect)?.optionKey;
+const practiceWrongKeyRT = practiceQuestionRT.options.find((o: any) => !o.isCorrect)?.optionKey;
+assert.ok(practiceCorrectKeyRT && practiceWrongKeyRT, 'practice question must have correct and wrong options');
+const timedQuestionRT = timedTestRT.questions[0];
+const timedCorrectKeyRT = timedQuestionRT.options.find((o: any) => o.isCorrect)?.optionKey;
+assert.ok(timedCorrectKeyRT, 'timed question must have a correct option');
 
 describe('Real-Time Right/Wrong Answer Feedback & Explanation Engine', () => {
   it('reveals feedback only after explicit submission in Practice mode', () => {
@@ -67,9 +90,9 @@ describe('Cloudflare Pages Edge API: Explicit Practice Answer Feedback', () => {
   }
 
   it('reveals feedback on explicit Submit Answer in Practice mode', async () => {
-    const { status, body } = await postAttemptAnswer('att_test-bca-full-01_1000', {
-      questionId: 'bca-dbms-q026',
-      selectedOption: 'B',
+    const { status, body } = await postAttemptAnswer(`att_${practiceTestRT.id}_1000`, {
+      questionId: practiceQuestionRT.id,
+      selectedOption: practiceCorrectKeyRT,
       isMarked: false,
       timeSpent: 12,
       submitAnswer: true,
@@ -79,14 +102,17 @@ describe('Cloudflare Pages Edge API: Explicit Practice Answer Feedback', () => {
     assert.equal(body.success, true);
     assert.ok(body.feedback !== null && typeof body.feedback === 'object');
     assert.equal(body.feedback.isCorrect, true);
-    assert.equal(body.feedback.correctOptionKey, 'B');
+    assert.equal(body.feedback.correctOptionKey, practiceCorrectKeyRT);
     assert.ok(Boolean(body.feedback.explanation));
+    if (practiceQuestionRT.explanation) {
+      assert.equal(body.feedback.explanation, practiceQuestionRT.explanation);
+    }
   });
 
   it('keeps feedback null during Practice auto-save when submitAnswer is omitted', async () => {
-    const { status, body } = await postAttemptAnswer('att_test-bca-full-01_1000', {
-      questionId: 'bca-dbms-q026',
-      selectedOption: 'A',
+    const { status, body } = await postAttemptAnswer(`att_${practiceTestRT.id}_1000`, {
+      questionId: practiceQuestionRT.id,
+      selectedOption: practiceWrongKeyRT,
       isMarked: false,
       timeSpent: 5,
     });
@@ -97,9 +123,9 @@ describe('Cloudflare Pages Edge API: Explicit Practice Answer Feedback', () => {
   });
 
   it('never leaks feedback in timed Full Length exams even if submitAnswer is true', async () => {
-    const { status, body } = await postAttemptAnswer('att_57990618-0b0b-47a6-a932-9fb0ff262fc5_1000', {
-      questionId: 'eda228c6-648a-42f4-b5ea-da04d529b9b4',
-      selectedOption: 'A',
+    const { status, body } = await postAttemptAnswer(`att_${timedTestRT.id}_1000`, {
+      questionId: timedQuestionRT.id,
+      selectedOption: timedCorrectKeyRT,
       submitAnswer: true,
     });
 
@@ -109,16 +135,16 @@ describe('Cloudflare Pages Edge API: Explicit Practice Answer Feedback', () => {
   });
 
   it('rejects explicit Practice submission for unknown questions or invalid options', async () => {
-    const invalidOption = await postAttemptAnswer('att_test-bca-full-01_1000', {
-      questionId: 'bca-dbms-q026',
+    const invalidOption = await postAttemptAnswer(`att_${practiceTestRT.id}_1000`, {
+      questionId: practiceQuestionRT.id,
       selectedOption: 'Z',
       submitAnswer: true,
     });
     assert.equal(invalidOption.status, 400);
 
-    const unknownQuestion = await postAttemptAnswer('att_test-bca-full-01_1000', {
+    const unknownQuestion = await postAttemptAnswer(`att_${practiceTestRT.id}_1000`, {
       questionId: 'non-existent-question-id',
-      selectedOption: 'A',
+      selectedOption: practiceCorrectKeyRT,
       submitAnswer: true,
     });
     assert.equal(unknownQuestion.status, 400);

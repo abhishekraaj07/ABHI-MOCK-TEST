@@ -1,5 +1,6 @@
 import { Router, Response } from 'express';
 import { prisma } from '../db';
+import { logger } from '../lib/logger';
 import { AuthRequest, authenticate } from '../middleware/auth';
 import { score, scoreItemizedQuestions } from '../scoring';
 import { SaveAnswerSchema } from '../validators/schemas';
@@ -30,6 +31,7 @@ router.get('/', authenticate, async (req: AuthRequest, res: Response) => {
 
     const attempts = await prisma.attempt.findMany({
       where,
+      take: 500,
       include: {
         test: {
           include: {
@@ -66,7 +68,7 @@ router.get('/', authenticate, async (req: AuthRequest, res: Response) => {
 
     return res.json({ success: true, attempts: formatted });
   } catch (error) {
-    console.error('Error fetching attempts:', error);
+    logger.error('Error fetching attempts:', error);
     return res.status(500).json({
       success: false,
       error: { code: 'FETCH_ATTEMPTS_FAILED', message: 'Failed to retrieve test attempts.' },
@@ -101,10 +103,8 @@ router.get('/:id', authenticate, async (req: AuthRequest, res: Response) => {
                     subject: { select: { id: true, name: true } },
                     topic: { select: { id: true, name: true } },
                     options: {
-                      select: { id: true, optionKey: true, optionText: true, isCorrect: true },
+                      select: { id: true, optionKey: true, optionText: true },
                     },
-                    explanation: true,
-                    shortcut: true,
                   },
                 },
               },
@@ -117,27 +117,9 @@ router.get('/:id', authenticate, async (req: AuthRequest, res: Response) => {
     });
 
     if (!attempt) {
-      // Check if id is actually a testId
-      const test = await prisma.test.findUnique({ where: { id } });
-      if (test) {
-        let existing = await prisma.attempt.findFirst({
-          where: { userId, testId: test.id, status: 'IN_PROGRESS' },
-          select: { id: true },
-        });
-        if (!existing) {
-          existing = await prisma.attempt.create({
-            data: {
-              userId,
-              testId: test.id,
-              status: 'IN_PROGRESS',
-              startedAt: new Date(),
-            },
-            select: { id: true },
-          });
-        }
-        return res.redirect(307, `/api/attempts/${existing.id}`);
-      }
-
+      // M1: GET must not create attempts. No frontend flow depends on
+      // creation-on-GET: LiveTestEnginePage, on a failed GET, explicitly
+      // calls POST /api/tests/:id/start itself (src/pages/LiveTestEnginePage.tsx).
       return res.status(404).json({
         success: false,
         error: { code: 'ATTEMPT_NOT_FOUND', message: 'Test attempt not found.' },
@@ -220,7 +202,7 @@ router.get('/:id', authenticate, async (req: AuthRequest, res: Response) => {
       questions,
     });
   } catch (error) {
-    console.error('Error fetching live attempt:', error);
+    logger.error('Error fetching live attempt:', error);
     return res.status(500).json({
       success: false,
       error: { code: 'SESSION_LOAD_FAILED', message: 'Failed to load test session.' },
@@ -362,7 +344,7 @@ router.post('/:id/answer', authenticate, async (req: AuthRequest, res: Response)
       feedback,
     });
   } catch (error) {
-    console.error('Error saving answer:', error);
+    logger.error('Error saving answer:', error);
     return res.status(500).json({
       success: false,
       error: { code: 'ANSWER_SAVE_FAILED', message: 'Failed to record answer response.' },
@@ -566,7 +548,7 @@ router.post('/:id/submit', authenticate, async (req: AuthRequest, res: Response)
       message: 'Test evaluated and completed successfully.',
     });
   } catch (error) {
-    console.error('Error submitting attempt:', error);
+    logger.error('Error submitting attempt:', error);
     return res.status(500).json({
       success: false,
       error: { code: 'SUBMISSION_FAILED', message: 'Failed to submit test.' },

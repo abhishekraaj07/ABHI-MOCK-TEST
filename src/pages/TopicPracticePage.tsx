@@ -12,25 +12,30 @@ import {
   Shuffle,
   RotateCcw,
   Lightbulb,
+  Send,
 } from 'lucide-react';
 import { QuestionReportModal } from '../components/QuestionReportModal';
+import { apiFetch } from '../lib/api';
 import { logger } from '../lib/logger';
 import { collectWrongQuestions, saveWrongQuestionLocally, shuffleItems } from '../lib/answerFeedback';
 
 const OPTION_LABELS = ['A', 'B', 'C', 'D', 'E'];
+
+interface PracticeFeedback {
+  isCorrect: boolean;
+  correctOptionKey: string;
+  explanation?: string | null;
+  shortcut?: string | null;
+}
 
 function prepareDrillQuestions(rawQuestions: any[], shouldShuffle: boolean) {
   const ordered = shouldShuffle ? shuffleItems(rawQuestions) : [...rawQuestions];
   return ordered.map((q) => {
     const rawOpts = Array.isArray(q.options) ? q.options : [];
     const arrangedOpts = shouldShuffle ? shuffleItems(rawOpts) : rawOpts;
-    return {
-      ...q,
-      options: arrangedOpts.map((opt: any, i: number) => ({
-        ...opt,
-        optionKey: OPTION_LABELS[i] || opt.optionKey,
-      })),
-    };
+    // Option keys are the server's identity for each option and must be kept
+    // intact (feedback is requested by key); only display order changes.
+    return { ...q, options: arrangedOpts };
   });
 }
 
@@ -43,19 +48,21 @@ export const TopicPracticePage: React.FC<{ topicId: string }> = ({ topicId }) =>
   const [shuffleMode, setShuffleMode] = useState(true);
   const [showSummary, setShowSummary] = useState(false);
 
+  // selectedMap holds the candidate's chosen option per question. It is a
+  // PENDING selection until explicitly submitted; feedbackMap is populated
+  // only from the POST /api/practice/answer response (or, in offline mode,
+  // from the bundled-data router answering the same endpoint).
   const [selectedMap, setSelectedMap] = useState<Map<string, string>>(new Map());
+  const [feedbackMap, setFeedbackMap] = useState<Map<string, PracticeFeedback>>(new Map());
+  const [submittingAnswer, setSubmittingAnswer] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [bookmarkedSet, setBookmarkedSet] = useState<Set<string>>(new Set());
   const [reportingQuestion, setReportingQuestion] = useState<any | null>(null);
 
   useEffect(() => {
     async function loadTopic() {
       try {
-        const token = localStorage.getItem('abhi_token');
-        const headers: Record<string, string> = {};
-        if (token) headers['Authorization'] = `Bearer ${token}`;
-
-        const res = await fetch(`/api/practice/topics/${topicId}`, {
-          headers,
+        const res = await apiFetch(`/api/practice/topics/${topicId}`, {
           credentials: 'include',
         });
 
@@ -81,22 +88,25 @@ export const TopicPracticePage: React.FC<{ topicId: string }> = ({ topicId }) =>
   }, [topicId]);
 
   const recordWrongLocally = useCallback(
-    (question: any, chosenKey: string) => {
-      const correctOpt = question.options.find((o: any) => o.isCorrect);
+    (question: any, chosenKey: string, fb: PracticeFeedback) => {
+      const correctOpt = question.options.find((o: any) => o.optionKey === fb.correctOptionKey);
       saveWrongQuestionLocally({
         questionId: question.id,
         questionText: question.questionText,
         difficulty: question.difficulty,
-        explanation: question.explanation,
-        shortcut: question.shortcut,
+        explanation: fb.explanation,
+        shortcut: fb.shortcut,
         subjectName: question.subjectName || topicMeta?.subjectName || 'BCA 5th Sem',
         topicName: topicMeta?.name || 'Topic Drill',
         examName: 'BCA 5th Semester',
-        correctOptionKey: correctOpt?.optionKey || 'A',
+        correctOptionKey: fb.correctOptionKey,
         correctOptionText: correctOpt?.optionText || '',
         lastChosenOption: chosenKey,
         lastTestTitle: topicMeta?.name || 'Topic Practice',
-        options: question.options,
+        options: question.options.map((o: any) => ({
+          ...o,
+          isCorrect: o.optionKey === fb.correctOptionKey,
+        })),
       });
     },
     [topicMeta]
@@ -104,39 +114,68 @@ export const TopicPracticePage: React.FC<{ topicId: string }> = ({ topicId }) =>
 
   const handleSelectOption = useCallback(
     (question: any, optionKey: string) => {
-      if (selectedMap.has(question.id)) return;
+      // Selection is pending until explicit submit; it can be changed freely
+      // before submitting and is locked once feedback arrives.
+      if (feedbackMap.has(question.id)) return;
+      setSubmitError(null);
       setSelectedMap((prev) => new Map(prev).set(question.id, optionKey));
-      const pickedOpt = question.options.find((o: any) => o.optionKey === optionKey);
-      if (pickedOpt && !pickedOpt.isCorrect) {
-        recordWrongLocally(question, optionKey);
+    },
+    [feedbackMap]
+  );
+
+  const handleSubmitAnswer = useCallback(
+    async (question: any) => {
+      const chosenKey = selectedMap.get(question.id);
+      if (!chosenKey || feedbackMap.has(question.id) || submittingAnswer) return;
+      setSubmittingAnswer(true);
+      setSubmitError(null);
+      try {
+        const res = await apiFetch('/api/practice/answer', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ questionId: question.id, selectedOptionKey: chosenKey }),
+        });
+        if (!res.ok) {
+          throw new Error(`Answer check failed (${res.status})`);
+        }
+        const json = await res.json();
+        const fb: PracticeFeedback | undefined = json.feedback;
+        if (!fb) {
+          throw new Error('Answer check returned no feedback.');
+        }
+        setFeedbackMap((prev) => new Map(prev).set(question.id, fb));
+        if (!fb.isCorrect) {
+          recordWrongLocally(question, chosenKey, fb);
+        }
+      } catch (e) {
+        logger.error(e);
+        setSubmitError('Could not check your answer right now. Please try again.');
+      } finally {
+        setSubmittingAnswer(false);
       }
     },
-    [selectedMap, recordWrongLocally]
+    [selectedMap, feedbackMap, submittingAnswer, recordWrongLocally]
   );
 
   const handleToggleBookmark = async (qId: string) => {
+    // Local-first (see LiveTestEngine): keep the local UI state even when the
+    // deployment's API does not accept bookmark writes.
+    setBookmarkedSet((prev) => {
+      const next = new Set(prev);
+      if (next.has(qId)) next.delete(qId);
+      else next.add(qId);
+      return next;
+    });
     try {
-      const token = localStorage.getItem('abhi_token');
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-
-      const res = await fetch('/api/bookmarks', {
+      await apiFetch('/api/bookmarks', {
         method: 'POST',
-        headers,
+        headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({ questionId: qId }),
       });
-      if (res.ok) {
-        const json = await res.json();
-        setBookmarkedSet((prev) => {
-          const next = new Set(prev);
-          if (json.bookmarked) next.add(qId);
-          else next.delete(qId);
-          return next;
-        });
-      }
     } catch (e) {
-      logger.error(e);
+      logger.warn('Bookmark server sync skipped (local-only):', e);
     }
   };
 
@@ -144,25 +183,45 @@ export const TopicPracticePage: React.FC<{ topicId: string }> = ({ topicId }) =>
     let correct = 0;
     let wrong = 0;
     drillQuestions.forEach((q) => {
-      const choice = selectedMap.get(q.id);
-      if (!choice) return;
-      const opt = q.options.find((o: any) => o.optionKey === choice);
-      if (opt?.isCorrect) correct++;
+      const fb = feedbackMap.get(q.id);
+      if (!fb) return;
+      if (fb.isCorrect) correct++;
       else wrong++;
     });
     const attempted = correct + wrong;
     const accuracy = attempted > 0 ? Math.round((correct / attempted) * 100) : 0;
     return { correct, wrong, attempted, accuracy };
-  }, [drillQuestions, selectedMap]);
+  }, [drillQuestions, feedbackMap]);
+
+  // Questions merged with received feedback (answer keys known only for
+  // submitted questions) — used for the summary / missed-only retry deck.
+  const mergedQuestions = useMemo(
+    () =>
+      drillQuestions.map((q) => {
+        const fb = feedbackMap.get(q.id);
+        if (!fb) return q;
+        return {
+          ...q,
+          explanation: fb.explanation,
+          options: q.options.map((o: any) => ({
+            ...o,
+            isCorrect: o.optionKey === fb.correctOptionKey,
+          })),
+        };
+      }),
+    [drillQuestions, feedbackMap]
+  );
 
   const missedQuestions = useMemo(
-    () => collectWrongQuestions(drillQuestions, selectedMap),
-    [drillQuestions, selectedMap]
+    () => collectWrongQuestions(mergedQuestions, selectedMap),
+    [mergedQuestions, selectedMap]
   );
 
   const startDeck = (questions: any[], shuffle: boolean) => {
     setDrillQuestions(prepareDrillQuestions(questions, shuffle));
     setSelectedMap(new Map());
+    setFeedbackMap(new Map());
+    setSubmitError(null);
     setCurrentIndex(0);
     setShowSummary(false);
   };
@@ -173,7 +232,8 @@ export const TopicPracticePage: React.FC<{ topicId: string }> = ({ topicId }) =>
     startDeck(rawQuestions, next);
   };
 
-  // Keyboard speed-run: 1-4 or A-D picks option, Enter / ArrowRight advances
+  // Keyboard speed-run: 1-5 or A-E picks a pending option, Enter submits the
+  // pending answer (or advances once feedback is shown), arrows navigate.
   useEffect(() => {
     if (loading || showSummary || reportingQuestion || drillQuestions.length === 0) return;
     const currentQ = drillQuestions[currentIndex];
@@ -187,11 +247,23 @@ export const TopicPracticePage: React.FC<{ topicId: string }> = ({ topicId }) =>
       const numIdx = ['1', '2', '3', '4', '5'].indexOf(e.key);
       const letterIdx = OPTION_LABELS.indexOf(keyUpper);
       const optIdx = numIdx >= 0 ? numIdx : letterIdx;
+      const hasFeedback = feedbackMap.has(currentQ.id);
 
-      if (optIdx >= 0 && currentQ.options[optIdx] && !selectedMap.has(currentQ.id)) {
+      if (optIdx >= 0 && currentQ.options[optIdx] && !hasFeedback) {
         e.preventDefault();
         handleSelectOption(currentQ, currentQ.options[optIdx].optionKey);
-      } else if (e.key === 'ArrowRight' || (e.key === 'Enter' && selectedMap.has(currentQ.id))) {
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (!hasFeedback && selectedMap.has(currentQ.id)) {
+          handleSubmitAnswer(currentQ);
+        } else if (hasFeedback) {
+          if (currentIndex < drillQuestions.length - 1) {
+            setCurrentIndex((prev) => prev + 1);
+          } else {
+            setShowSummary(true);
+          }
+        }
+      } else if (e.key === 'ArrowRight' && hasFeedback) {
         e.preventDefault();
         if (currentIndex < drillQuestions.length - 1) {
           setCurrentIndex((prev) => prev + 1);
@@ -206,7 +278,7 @@ export const TopicPracticePage: React.FC<{ topicId: string }> = ({ topicId }) =>
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [loading, showSummary, reportingQuestion, drillQuestions, currentIndex, selectedMap, handleSelectOption]);
+  }, [loading, showSummary, reportingQuestion, drillQuestions, currentIndex, selectedMap, feedbackMap, handleSelectOption, handleSubmitAnswer]);
 
   if (loading) {
     return <div className="py-20 text-center text-sm opacity-60">Loading practice drills...</div>;
@@ -283,9 +355,13 @@ export const TopicPracticePage: React.FC<{ topicId: string }> = ({ topicId }) =>
 
   const currentQ = drillQuestions[currentIndex];
   const userChoice = selectedMap.get(currentQ.id);
-  const correctOpt = currentQ.options.find((o: any) => o.isCorrect);
-  const hasAnswered = Boolean(userChoice);
-  const isUserRight = Boolean(userChoice && correctOpt && userChoice === correctOpt.optionKey);
+  const feedback = feedbackMap.get(currentQ.id);
+  const hasAnswered = Boolean(feedback);
+  const isUserRight = Boolean(feedback?.isCorrect);
+  const correctLabel = feedback
+    ? OPTION_LABELS[currentQ.options.findIndex((o: any) => o.optionKey === feedback.correctOptionKey)] ||
+      feedback.correctOptionKey
+    : '';
 
   return (
     <div className="mx-auto max-w-3xl px-4 sm:px-6 py-10 space-y-6">
@@ -334,7 +410,7 @@ export const TopicPracticePage: React.FC<{ topicId: string }> = ({ topicId }) =>
       <div className="rounded border border-[var(--line)] bg-[var(--surface)] p-6 sm:p-8 space-y-6">
         <div className="flex items-center justify-between text-xs opacity-75">
           <span className="font-mono font-semibold text-[var(--accent)]">
-            QUESTION #{currentIndex + 1} • Keys: 1–4 / Enter
+            QUESTION #{currentIndex + 1} • Keys: 1–5 / Enter to submit
           </span>
           <div className="flex items-center gap-3">
             <button
@@ -363,18 +439,23 @@ export const TopicPracticePage: React.FC<{ topicId: string }> = ({ topicId }) =>
           {currentQ.questionText}
         </p>
 
-        {/* Options */}
+        {/* Options — selecting only stages a pending answer; the correct
+            option is revealed solely from the feedback response after an
+            explicit submit. */}
         <div className="space-y-3 pt-2">
-          {currentQ.options.map((opt: any) => {
+          {currentQ.options.map((opt: any, optIdx: number) => {
             const isSelected = userChoice === opt.optionKey;
-            const isCorrect = opt.isCorrect;
+            const isCorrectOption = feedback ? opt.optionKey === feedback.correctOptionKey : false;
 
             let optStyle = 'border-[var(--line)] bg-[var(--surface)] hover:border-[var(--accent)]';
-            if (hasAnswered) {
-              if (isCorrect) {
+            if (!feedback && isSelected) {
+              optStyle = 'border-[var(--accent)] bg-[var(--paper)] font-semibold';
+            }
+            if (feedback) {
+              if (isCorrectOption) {
                 optStyle =
                   'border-[var(--signal-correct)] bg-emerald-50/60 dark:bg-emerald-950/20 font-bold';
-              } else if (isSelected && !isCorrect) {
+              } else if (isSelected) {
                 optStyle =
                   'border-[var(--signal-wrong)] bg-red-50/60 dark:bg-red-950/20';
               }
@@ -388,19 +469,19 @@ export const TopicPracticePage: React.FC<{ topicId: string }> = ({ topicId }) =>
               >
                 <div className="flex items-center gap-3">
                   <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--paper)] border border-[var(--line)] font-mono text-xs font-bold shrink-0">
-                    {opt.optionKey}
+                    {OPTION_LABELS[optIdx] || opt.optionKey}
                   </span>
                   <span className="text-sm">{opt.optionText}</span>
                 </div>
 
-                {hasAnswered && (
+                {feedback && (
                   <div className="text-xs font-mono shrink-0 ml-2">
-                    {isCorrect && (
+                    {isCorrectOption && (
                       <span className="text-[var(--signal-correct)] font-bold flex items-center gap-1">
                         <CheckCircle2 size={14} /> Correct
                       </span>
                     )}
-                    {isSelected && !isCorrect && (
+                    {isSelected && !isCorrectOption && (
                       <span className="text-[var(--signal-wrong)] font-bold flex items-center gap-1">
                         <XCircle size={14} /> Wrong
                       </span>
@@ -412,8 +493,28 @@ export const TopicPracticePage: React.FC<{ topicId: string }> = ({ topicId }) =>
           })}
         </div>
 
-        {/* Immediate Right/Wrong + Explanation Reveal */}
-        {hasAnswered && (
+        {/* Explicit submit — feedback is only requested on this action */}
+        {!hasAnswered && (
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              disabled={!userChoice || submittingAnswer}
+              onClick={() => handleSubmitAnswer(currentQ)}
+              className="rounded bg-[var(--accent)] px-5 py-2 text-xs font-bold text-white hover:bg-[var(--accent-hover)] transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <Send size={13} /> {submittingAnswer ? 'Checking...' : 'Submit Answer'}
+            </button>
+            {!userChoice && (
+              <span className="text-[11px] opacity-60">Select an option, then submit to reveal the answer.</span>
+            )}
+            {submitError && (
+              <span className="text-[11px] font-semibold text-[var(--signal-wrong)]">{submitError}</span>
+            )}
+          </div>
+        )}
+
+        {/* Feedback reveal (from the answer endpoint only) */}
+        {feedback && (
           <div
             className={`rounded border p-5 space-y-2 animate-in fade-in duration-150 ${
               isUserRight
@@ -425,13 +526,20 @@ export const TopicPracticePage: React.FC<{ topicId: string }> = ({ topicId }) =>
               <span className={isUserRight ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}>
                 {isUserRight
                   ? 'Right Answer!'
-                  : `Wrong Answer — Correct Option: ${correctOpt?.optionKey || ''}`}
+                  : `Wrong Answer — Correct Option: ${correctLabel}`}
               </span>
             </div>
-            <div className="flex items-start gap-2 text-xs leading-relaxed font-sans pt-1">
-              <Lightbulb size={15} className="mt-0.5 text-amber-500 shrink-0" />
-              <p className="opacity-95">{currentQ.explanation}</p>
-            </div>
+            {feedback.explanation && (
+              <div className="flex items-start gap-2 text-xs leading-relaxed font-sans pt-1">
+                <Lightbulb size={15} className="mt-0.5 text-amber-500 shrink-0" />
+                <p className="opacity-95">{feedback.explanation}</p>
+              </div>
+            )}
+            {feedback.shortcut && (
+              <p className="text-xs font-mono text-amber-600 dark:text-amber-400">
+                ⚡ Shortcut: {feedback.shortcut}
+              </p>
+            )}
           </div>
         )}
 

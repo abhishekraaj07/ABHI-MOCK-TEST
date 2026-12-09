@@ -77,13 +77,9 @@ export const TestInstructionsPage: React.FC<{ testId: string }> = ({ testId }) =
         await guestLogin();
       }
 
-      const token = localStorage.getItem('abhi_token');
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
       };
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
 
       const res = await fetch(`/api/tests/${testId}/start`, {
         method: 'POST',
@@ -100,7 +96,7 @@ export const TestInstructionsPage: React.FC<{ testId: string }> = ({ testId }) =
       // If backend was unreachable or returned error on static hosts, generate client session
       if (!attemptId) {
         const fallback = (await import('../lib/fallbackData')).startFallbackTestAttempt(testId);
-        attemptId = fallback.attemptId;
+        attemptId = fallback?.attemptId ?? null;
       }
 
       if (attemptId) {
@@ -112,7 +108,7 @@ export const TestInstructionsPage: React.FC<{ testId: string }> = ({ testId }) =
       // Offline / network fallback
       try {
         const fallback = (await import('../lib/fallbackData')).startFallbackTestAttempt(testId);
-        if (fallback.attemptId) {
+        if (fallback?.attemptId) {
           navigate(`/test/${fallback.attemptId}`);
           return;
         }

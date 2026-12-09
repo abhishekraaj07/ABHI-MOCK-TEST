@@ -1,8 +1,25 @@
 import { Router, Response } from 'express';
 import { prisma } from '../db';
 import { AuthRequest, authenticate, requireAdmin } from '../middleware/auth';
+import { AdminExamSchema, AdminTestSchema, AdminQuestionSchema } from '../validators/schemas';
+import { logger } from '../lib/logger';
 
 const router = Router();
+
+// Prisma errors that mean a delete was blocked by existing related history
+// (e.g. onDelete: Restrict on Attempt.test / AttemptAnswer.question, or FK).
+function isDeleteBlockedError(error: any): boolean {
+  return error?.code === 'P2003' || error?.code === 'P2014' || error?.code === 'P2004';
+}
+function deleteBlockedResponse(res: Response, resource: string) {
+  return res.status(409).json({
+    success: false,
+    error: {
+      code: 'DELETE_BLOCKED',
+      message: `Cannot delete this ${resource} because existing attempt history or related records depend on it.`,
+    },
+  });
+}
 
 // Enforce ADMIN role on all admin routes
 router.use(authenticate);
@@ -33,7 +50,7 @@ async function logAdminAction(
       },
     });
   } catch (err) {
-    console.error('Failed to write admin audit log:', err);
+    logger.error('Failed to write admin audit log:', err);
   }
 }
 
@@ -79,8 +96,8 @@ router.get('/audit-logs', async (req: AuthRequest, res: Response) => {
       },
     });
   } catch (error) {
-    console.error('Error fetching admin audit logs:', error);
-    return res.status(500).json({ error: 'Failed to retrieve admin audit logs.' });
+    logger.error('Error fetching admin audit logs:', error);
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to retrieve admin audit logs.' } });
   }
 });
 
@@ -150,8 +167,8 @@ router.get('/stats', async (_req: AuthRequest, res: Response) => {
       examAttemptsData,
     });
   } catch (error) {
-    console.error('Admin stats error:', error);
-    return res.status(500).json({ error: 'Failed to retrieve admin stats.' });
+    logger.error('Admin stats error:', error);
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to retrieve admin stats.' } });
   }
 });
 
@@ -160,6 +177,7 @@ router.get('/stats', async (_req: AuthRequest, res: Response) => {
 router.get('/users', async (_req: AuthRequest, res: Response) => {
   try {
     const users = await prisma.user.findMany({
+      take: 1000,
       select: {
         id: true,
         name: true,
@@ -185,7 +203,7 @@ router.get('/users', async (_req: AuthRequest, res: Response) => {
 
     return res.json({ users: formatted });
   } catch (error) {
-    return res.status(500).json({ error: 'Failed to load users list.' });
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to load users list.' } });
   }
 });
 
@@ -196,12 +214,29 @@ router.put('/users/:id/role', async (req: AuthRequest, res: Response) => {
     const { role } = req.body;
 
     if (role !== 'USER' && role !== 'ADMIN') {
-      return res.status(400).json({ error: 'Invalid role. Must be USER or ADMIN.' });
+      return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid role. Must be USER or ADMIN.' } });
     }
 
     const targetUser = await prisma.user.findUnique({ where: { id } });
     if (!targetUser) {
-      return res.status(404).json({ error: 'User not found.' });
+      return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'User not found.' } });
+    }
+
+    // L5: an admin cannot demote themselves or the last remaining ADMIN.
+    if (targetUser.role === 'ADMIN' && role === 'USER') {
+      if (req.user?.id === id) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'SELF_DEMOTION', message: 'You cannot demote your own admin account.' },
+        });
+      }
+      const adminCount = await prisma.user.count({ where: { role: 'ADMIN' } });
+      if (adminCount <= 1) {
+        return res.status(409).json({
+          success: false,
+          error: { code: 'LAST_ADMIN', message: 'Cannot demote the last remaining admin.' },
+        });
+      }
     }
 
     const updatedUser = await prisma.user.update({
@@ -218,8 +253,8 @@ router.put('/users/:id/role', async (req: AuthRequest, res: Response) => {
 
     return res.json({ success: true, user: updatedUser });
   } catch (error) {
-    console.error('Error updating user role:', error);
-    return res.status(500).json({ error: 'Failed to update user role.' });
+    logger.error('Error updating user role:', error);
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to update user role.' } });
   }
 });
 
@@ -236,7 +271,7 @@ router.get('/exams', async (_req: AuthRequest, res: Response) => {
     });
     return res.json({ exams });
   } catch (error) {
-    return res.status(500).json({ error: 'Failed to load exams.' });
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to load exams.' } });
   }
 });
 
@@ -245,7 +280,7 @@ router.post('/exams', async (req: AuthRequest, res: Response) => {
   try {
     const { name, slug, description, category, difficulty, isActive } = req.body;
     if (!name || !slug) {
-      return res.status(400).json({ error: 'Exam name and slug are required.' });
+      return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Exam name and slug are required.' } });
     }
 
     const created = await prisma.exam.create({
@@ -264,9 +299,9 @@ router.post('/exams', async (req: AuthRequest, res: Response) => {
     return res.status(201).json({ exam: created });
   } catch (error: any) {
     if (error.code === 'P2002') {
-      return res.status(409).json({ error: 'An exam with this slug already exists.' });
+      return res.status(409).json({ success: false, error: { code: 'CONFLICT', message: 'An exam with this slug already exists.' } });
     }
-    return res.status(500).json({ error: 'Failed to create exam.' });
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to create exam.' } });
   }
 });
 
@@ -292,7 +327,7 @@ router.put('/exams/:id', async (req: AuthRequest, res: Response) => {
 
     return res.json({ exam: updated });
   } catch (error) {
-    return res.status(500).json({ error: 'Failed to update exam.' });
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to update exam.' } });
   }
 });
 
@@ -306,8 +341,9 @@ router.delete('/exams/:id', async (req: AuthRequest, res: Response) => {
     await logAdminAction(req, 'DELETE_EXAM', 'Exam', id, { name: existing?.name });
 
     return res.json({ success: true, message: 'Exam deleted.' });
-  } catch (error) {
-    return res.status(500).json({ error: 'Failed to delete exam.' });
+  } catch (error: any) {
+    if (isDeleteBlockedError(error)) return deleteBlockedResponse(res, 'exam');
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to delete exam.' } });
   }
 });
 
@@ -329,7 +365,7 @@ router.get('/subjects', async (req: AuthRequest, res: Response) => {
     });
     return res.json({ subjects });
   } catch (error) {
-    return res.status(500).json({ error: 'Failed to load subjects.' });
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to load subjects.' } });
   }
 });
 
@@ -338,7 +374,7 @@ router.post('/subjects', async (req: AuthRequest, res: Response) => {
   try {
     const { name, examId, description } = req.body;
     if (!name || !examId) {
-      return res.status(400).json({ error: 'Subject name and exam ID are required.' });
+      return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Subject name and exam ID are required.' } });
     }
 
     const created = await prisma.subject.create({
@@ -353,7 +389,7 @@ router.post('/subjects', async (req: AuthRequest, res: Response) => {
 
     return res.status(201).json({ subject: created });
   } catch (error) {
-    return res.status(500).json({ error: 'Failed to create subject.' });
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to create subject.' } });
   }
 });
 
@@ -368,7 +404,7 @@ router.delete('/subjects/:id', async (req: AuthRequest, res: Response) => {
 
     return res.json({ success: true, message: 'Subject deleted.' });
   } catch (error) {
-    return res.status(500).json({ error: 'Failed to delete subject.' });
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to delete subject.' } });
   }
 });
 
@@ -390,7 +426,7 @@ router.get('/topics', async (req: AuthRequest, res: Response) => {
     });
     return res.json({ topics });
   } catch (error) {
-    return res.status(500).json({ error: 'Failed to load topics.' });
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to load topics.' } });
   }
 });
 
@@ -399,7 +435,7 @@ router.post('/topics', async (req: AuthRequest, res: Response) => {
   try {
     const { name, subjectId, description } = req.body;
     if (!name || !subjectId) {
-      return res.status(400).json({ error: 'Topic name and subject ID are required.' });
+      return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Topic name and subject ID are required.' } });
     }
 
     const created = await prisma.topic.create({
@@ -414,7 +450,7 @@ router.post('/topics', async (req: AuthRequest, res: Response) => {
 
     return res.status(201).json({ topic: created });
   } catch (error) {
-    return res.status(500).json({ error: 'Failed to create topic.' });
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to create topic.' } });
   }
 });
 
@@ -429,7 +465,7 @@ router.delete('/topics/:id', async (req: AuthRequest, res: Response) => {
 
     return res.json({ success: true, message: 'Topic deleted.' });
   } catch (error) {
-    return res.status(500).json({ error: 'Failed to delete topic.' });
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to delete topic.' } });
   }
 });
 
@@ -447,68 +483,53 @@ router.get('/tests', async (_req: AuthRequest, res: Response) => {
     });
     return res.json({ tests });
   } catch (error) {
-    return res.status(500).json({ error: 'Failed to load tests.' });
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to load tests.' } });
   }
 });
 
 // POST /api/admin/tests
 router.post('/tests', async (req: AuthRequest, res: Response) => {
   try {
-    const {
-      examId,
-      subjectId,
-      title,
-      description,
-      testType,
-      duration,
-      totalMarks,
-      negativeMarks,
-      difficulty,
-      isPremium,
-      isPublished,
-      questionIds,
-    } = req.body;
-
-    if (!examId || !title || !duration || totalMarks === undefined) {
-      return res.status(400).json({ error: 'Exam, title, duration, and total marks are required.' });
+    const parsed = AdminTestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: parsed.error.issues.map((e) => e.message).join(', ') },
+      });
     }
+    const d = parsed.data;
+    const questionIds = d.questionIds;
 
-    const test = await prisma.test.create({
-      data: {
-        examId,
-        subjectId: subjectId || null,
-        title: title.trim(),
-        description: description || '',
-        testType: testType || 'Full Length',
-        duration: Number(duration),
-        totalMarks: Number(totalMarks),
-        negativeMarks: negativeMarks !== undefined ? Number(negativeMarks) : 0.25,
-        difficulty: difficulty || 'Moderate',
-        isPremium: Boolean(isPremium),
-        isPublished: isPublished !== undefined ? Boolean(isPublished) : true,
-      },
-    });
-
-    // If question IDs were provided, link them
-    if (Array.isArray(questionIds) && questionIds.length > 0) {
-      let order = 1;
-      for (const qId of questionIds) {
-        await prisma.testQuestion.create({
-          data: {
-            testId: test.id,
-            questionId: qId,
-            questionOrder: order++,
-          },
+    const test = await prisma.$transaction(async (tx) => {
+      const created = await tx.test.create({
+        data: {
+          examId: d.examId,
+          subjectId: d.subjectId || null,
+          title: d.title.trim(),
+          description: d.description || '',
+          testType: d.testType,
+          duration: d.duration,
+          totalMarks: d.totalMarks,
+          negativeMarks: d.negativeMarks,
+          difficulty: d.difficulty,
+          isPremium: d.isPremium,
+          isPublished: d.isPublished,
+        },
+      });
+      if (Array.isArray(questionIds) && questionIds.length > 0) {
+        await tx.testQuestion.createMany({
+          data: questionIds.map((qId, idx) => ({ testId: created.id, questionId: qId, questionOrder: idx + 1 })),
         });
       }
-    }
+      return created;
+    });
 
     await logAdminAction(req, 'CREATE_TEST', 'Test', test.id, { title: test.title });
 
     return res.status(201).json({ test });
   } catch (error) {
-    console.error('Error creating test:', error);
-    return res.status(500).json({ error: 'Failed to create test.' });
+    logger.error('Error creating test:', error);
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to create test.' } });
   }
 });
 
@@ -516,57 +537,51 @@ router.post('/tests', async (req: AuthRequest, res: Response) => {
 router.put('/tests/:id', async (req: AuthRequest, res: Response) => {
   try {
     const { id } = req.params;
-    const {
-      examId,
-      subjectId,
-      title,
-      description,
-      testType,
-      duration,
-      totalMarks,
-      negativeMarks,
-      difficulty,
-      isPremium,
-      isPublished,
-      questionIds,
-    } = req.body;
-
-    const updated = await prisma.test.update({
-      where: { id },
-      data: {
-        examId,
-        subjectId: subjectId !== undefined ? subjectId : undefined,
-        title,
-        description,
-        testType,
-        duration: duration !== undefined ? Number(duration) : undefined,
-        totalMarks: totalMarks !== undefined ? Number(totalMarks) : undefined,
-        negativeMarks: negativeMarks !== undefined ? Number(negativeMarks) : undefined,
-        difficulty,
-        isPremium: isPremium !== undefined ? Boolean(isPremium) : undefined,
-        isPublished: isPublished !== undefined ? Boolean(isPublished) : undefined,
-      },
-    });
-
-    if (Array.isArray(questionIds)) {
-      await prisma.testQuestion.deleteMany({ where: { testId: id } });
-      let order = 1;
-      for (const qId of questionIds) {
-        await prisma.testQuestion.create({
-          data: {
-            testId: id,
-            questionId: qId,
-            questionOrder: order++,
-          },
-        });
-      }
+    const parsed = AdminTestSchema.partial().safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: parsed.error.issues.map((e) => e.message).join(', ') },
+      });
     }
+    const d = parsed.data as any;
+    const questionIds = d.questionIds;
+    // Zod defaults must not overwrite fields the caller did not send.
+    const present = (k: string) => (k in (req.body || {}) ? d[k] : undefined);
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const upd = await tx.test.update({
+        where: { id },
+        data: {
+          examId: present('examId'),
+          subjectId: d.subjectId !== undefined ? present('subjectId') : undefined,
+          title: present('title'),
+          description: present('description'),
+          testType: present('testType'),
+          duration: present('duration'),
+          totalMarks: present('totalMarks'),
+          negativeMarks: present('negativeMarks'),
+          difficulty: present('difficulty'),
+          isPremium: present('isPremium'),
+          isPublished: present('isPublished'),
+        },
+      });
+      if (Array.isArray(questionIds)) {
+        await tx.testQuestion.deleteMany({ where: { testId: id } });
+        if (questionIds.length > 0) {
+          await tx.testQuestion.createMany({
+            data: questionIds.map((qId: string, idx: number) => ({ testId: id, questionId: qId, questionOrder: idx + 1 })),
+          });
+        }
+      }
+      return upd;
+    });
 
     await logAdminAction(req, 'UPDATE_TEST', 'Test', updated.id, { title: updated.title });
 
     return res.json({ test: updated });
   } catch (error) {
-    return res.status(500).json({ error: 'Failed to update test.' });
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to update test.' } });
   }
 });
 
@@ -580,8 +595,9 @@ router.delete('/tests/:id', async (req: AuthRequest, res: Response) => {
     await logAdminAction(req, 'DELETE_TEST', 'Test', id, { title: existing?.title });
 
     return res.json({ success: true, message: 'Test deleted.' });
-  } catch (error) {
-    return res.status(500).json({ error: 'Failed to delete test.' });
+  } catch (error: any) {
+    if (isDeleteBlockedError(error)) return deleteBlockedResponse(res, 'test');
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to delete test.' } });
   }
 });
 
@@ -630,44 +646,41 @@ router.get('/questions', async (req: AuthRequest, res: Response) => {
       },
     });
   } catch (error) {
-    console.error('Error loading questions:', error);
-    return res.status(500).json({ error: 'Failed to load questions.' });
+    logger.error('Error loading questions:', error);
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to load questions.' } });
   }
 });
 
 // POST /api/admin/questions - create question with options
 router.post('/questions', async (req: AuthRequest, res: Response) => {
   try {
-    const {
-      examId,
-      subjectId,
-      topicId,
-      questionText,
-      difficulty,
-      marks,
-      negativeMarks,
-      explanation,
-      options,
-    } = req.body;
-
-    if (!examId || !subjectId || !questionText || !Array.isArray(options) || options.length < 2) {
+    let examId = req.body?.examId;
+    if (!examId && req.body?.subjectId) {
+      const subj = await prisma.subject.findUnique({ where: { id: req.body.subjectId }, select: { examId: true } });
+      if (subj) examId = subj.examId;
+    }
+    const parsed = AdminQuestionSchema.safeParse({ ...req.body, examId });
+    if (!parsed.success) {
       return res.status(400).json({
-        error: 'Exam, subject, question text, and at least two options are required.',
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: parsed.error.issues.map((e) => e.message).join(', ') },
       });
     }
-
+    const d = parsed.data;
     const created = await prisma.question.create({
       data: {
-        examId,
-        subjectId,
-        topicId: topicId || null,
-        questionText: questionText.trim(),
-        difficulty: difficulty || 'Moderate',
-        marks: marks !== undefined ? Number(marks) : 1.0,
-        negativeMarks: negativeMarks !== undefined ? Number(negativeMarks) : 0.25,
-        explanation: explanation || '',
+        examId: d.examId,
+        subjectId: d.subjectId,
+        topicId: d.topicId || null,
+        questionText: d.questionText.trim(),
+        questionType: d.questionType,
+        difficulty: d.difficulty,
+        marks: d.marks,
+        negativeMarks: d.negativeMarks,
+        explanation: d.explanation || '',
+        shortcut: d.shortcut,
         options: {
-          create: options.map((opt: any) => ({
+          create: d.options.map((opt: any) => ({
             optionKey: opt.optionKey,
             optionText: opt.optionText,
             isCorrect: Boolean(opt.isCorrect),
@@ -685,8 +698,8 @@ router.post('/questions', async (req: AuthRequest, res: Response) => {
 
     return res.status(201).json({ question: created });
   } catch (error) {
-    console.error('Error creating question:', error);
-    return res.status(500).json({ error: 'Failed to create question.' });
+    logger.error('Error creating question:', error);
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to create question.' } });
   }
 });
 
@@ -694,57 +707,58 @@ router.post('/questions', async (req: AuthRequest, res: Response) => {
 router.put('/questions/:id', async (req: AuthRequest, res: Response) => {
   try {
     const { id } = req.params;
-    const {
-      examId,
-      subjectId,
-      topicId,
-      questionText,
-      difficulty,
-      marks,
-      negativeMarks,
-      explanation,
-      options,
-    } = req.body;
-
-    // Update question fields
-    const updated = await prisma.question.update({
-      where: { id },
-      data: {
-        examId,
-        subjectId,
-        topicId: topicId !== undefined ? topicId : undefined,
-        questionText,
-        difficulty,
-        marks: marks !== undefined ? Number(marks) : undefined,
-        negativeMarks: negativeMarks !== undefined ? Number(negativeMarks) : undefined,
-        explanation,
-      },
-    });
-
-    // Update options if provided
-    if (Array.isArray(options)) {
-      await prisma.option.deleteMany({ where: { questionId: id } });
-      await prisma.option.createMany({
-        data: options.map((opt: any) => ({
-          questionId: id,
-          optionKey: opt.optionKey,
-          optionText: opt.optionText,
-          isCorrect: Boolean(opt.isCorrect),
-        })),
+    const parsed = AdminQuestionSchema.partial().safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: parsed.error.issues.map((e) => e.message).join(', ') },
       });
     }
+    const d = parsed.data as any;
+    const options = d.options;
+    const present = (k: string) => (k in (req.body || {}) ? d[k] : undefined);
 
-    const fullQuestion = await prisma.question.findUnique({
-      where: { id },
-      include: { options: true, exam: true, subject: true },
+    const fullQuestion = await prisma.$transaction(async (tx) => {
+      await tx.question.update({
+        where: { id },
+        data: {
+          examId: present('examId'),
+          subjectId: present('subjectId'),
+          topicId: d.topicId !== undefined ? present('topicId') : undefined,
+          questionText: present('questionText'),
+          questionType: present('questionType'),
+          difficulty: present('difficulty'),
+          marks: present('marks'),
+          negativeMarks: present('negativeMarks'),
+          explanation: present('explanation'),
+          shortcut: present('shortcut'),
+        },
+      });
+      if (Array.isArray(options)) {
+        await tx.option.deleteMany({ where: { questionId: id } });
+        if (options.length > 0) {
+          await tx.option.createMany({
+            data: options.map((opt: any) => ({
+              questionId: id,
+              optionKey: opt.optionKey,
+              optionText: opt.optionText,
+              isCorrect: Boolean(opt.isCorrect),
+            })),
+          });
+        }
+      }
+      return tx.question.findUnique({
+        where: { id },
+        include: { options: true, exam: true, subject: true },
+      });
     });
 
-    await logAdminAction(req, 'UPDATE_QUESTION', 'Question', updated.id);
+    await logAdminAction(req, 'UPDATE_QUESTION', 'Question', id);
 
     return res.json({ question: fullQuestion });
   } catch (error) {
-    console.error('Error updating question:', error);
-    return res.status(500).json({ error: 'Failed to update question.' });
+    logger.error('Error updating question:', error);
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to update question.' } });
   }
 });
 
@@ -758,7 +772,7 @@ router.post('/questions/:id/duplicate', async (req: AuthRequest, res: Response) 
     });
 
     if (!source) {
-      return res.status(404).json({ error: 'Question not found.' });
+      return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Question not found.' } });
     }
 
     const duplicated = await prisma.question.create({
@@ -787,7 +801,7 @@ router.post('/questions/:id/duplicate', async (req: AuthRequest, res: Response) 
 
     return res.status(201).json({ question: duplicated, message: 'Question duplicated successfully.' });
   } catch (error) {
-    return res.status(500).json({ error: 'Failed to duplicate question.' });
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to duplicate question.' } });
   }
 });
 
@@ -800,8 +814,9 @@ router.delete('/questions/:id', async (req: AuthRequest, res: Response) => {
     await logAdminAction(req, 'DELETE_QUESTION', 'Question', id);
 
     return res.json({ success: true, message: 'Question deleted successfully.' });
-  } catch (error) {
-    return res.status(500).json({ error: 'Failed to delete question.' });
+  } catch (error: any) {
+    if (isDeleteBlockedError(error)) return deleteBlockedResponse(res, 'question');
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to delete question.' } });
   }
 });
 
@@ -881,7 +896,7 @@ export function validateImportQuestionItem(item: any): { valid: boolean; error?:
   if (!item || typeof item !== 'object') {
     return { valid: false, error: 'Question data must be an object.' };
   }
-  const qText = item.questionText || item.question || item.text;
+  const qText = item.questionText || item.question || item.text || item.questiontext;
   if (!qText || typeof qText !== 'string' || qText.trim().length < 5) {
     return { valid: false, error: 'Question text must be at least 5 characters long.' };
   }
@@ -891,7 +906,18 @@ export function validateImportQuestionItem(item: any): { valid: boolean; error?:
     return { valid: false, error: 'Question must have at least 2 options.' };
   }
 
-  if (!options.some((o) => o.isCorrect)) {
+  // Check the RAW item for a correct marker: formatQuestionOptions defaults
+  // option A when none is marked, so trusting its output would never reject
+  // rows with no correct option (L4).
+  let hasRawCorrect = false;
+  if (Array.isArray(item.options)) {
+    hasRawCorrect = item.options.some((o: any) => Boolean(o?.isCorrect));
+  } else if (item.optionA || item.optiona) {
+    const keyRaw = item.correctOption || item.correctAnswer || item.correctKey || item.correct || item.correctoption || '';
+    const key = String(keyRaw).toUpperCase().trim();
+    hasRawCorrect = ['A', 'B', 'C', 'D', 'E'].includes(key) && Boolean(item[`option${key}`] || item[`option${key.toLowerCase()}`]);
+  }
+  if (!hasRawCorrect) {
     return { valid: false, error: 'Question must have at least one correct option.' };
   }
 
@@ -947,10 +973,11 @@ router.post('/questions/import', async (req: AuthRequest, res: Response) => {
       const item = itemsToProcess[idx];
       const itemNum = idx + 1;
 
-      const qText = item.questionText || item.question || item.text;
-      if (!qText || typeof qText !== 'string' || qText.trim().length < 5) {
+      const qText = item.questionText || item.question || item.text || item.questiontext;
+      const validation = validateImportQuestionItem(item);
+      if (!validation.valid) {
         failedCount++;
-        errors.push(`Row ${itemNum}: Missing or invalid question text.`);
+        errors.push(`Row ${itemNum}: ${validation.error}`);
         continue;
       }
 
@@ -987,44 +1014,42 @@ router.post('/questions/import', async (req: AuthRequest, res: Response) => {
         continue;
       }
 
-      // Check duplicate
-      const existing = await prisma.question.findFirst({
-        where: {
-          examId: resolvedExamId,
-          questionText: qText.trim(),
-        },
-        select: { id: true },
-      });
-
-      if (existing) {
-        duplicateCount++;
-        continue;
-      }
-
-      // Create question inside transaction
+      // Duplicate check + create inside ONE transaction (closes the TOCTOU
+      // race); a P2002 unique violation is also counted as a duplicate.
       try {
-        await prisma.question.create({
-          data: {
-            examId: resolvedExamId,
-            subjectId: resolvedSubjectId,
-            topicId: item.topicId || null,
-            questionText: qText.trim(),
-            difficulty: ['Easy', 'Moderate', 'Hard'].includes(item.difficulty)
-              ? item.difficulty
-              : 'Moderate',
-            marks: Number(item.marks) > 0 ? Number(item.marks) : 1.0,
-            negativeMarks: Number(item.negativeMarks) >= 0 ? Number(item.negativeMarks) : 0.25,
-            explanation: item.explanation || item.solution || '',
-            shortcut: item.shortcut || null,
-            options: {
-              create: optionsList,
+        const outcome = await prisma.$transaction(async (tx) => {
+          const existing = await tx.question.findFirst({
+            where: { examId: resolvedExamId, questionText: qText.trim() },
+            select: { id: true },
+          });
+          if (existing) return 'duplicate' as const;
+          await tx.question.create({
+            data: {
+              examId: resolvedExamId,
+              subjectId: resolvedSubjectId,
+              topicId: item.topicId || null,
+              questionText: qText.trim(),
+              difficulty: ['Easy', 'Moderate', 'Hard'].includes(item.difficulty)
+                ? item.difficulty
+                : 'Moderate',
+              marks: Number(item.marks) > 0 ? Number(item.marks) : 1.0,
+              negativeMarks: Number(item.negativeMarks) >= 0 ? Number(item.negativeMarks) : 0.25,
+              explanation: item.explanation || item.solution || '',
+              shortcut: item.shortcut || null,
+              options: { create: optionsList },
             },
-          },
+          });
+          return 'created' as const;
         });
-        importedCount++;
+        if (outcome === 'duplicate') duplicateCount++;
+        else importedCount++;
       } catch (err: any) {
-        failedCount++;
-        errors.push(`Row ${itemNum}: Database insertion error (${err.message}).`);
+        if (err?.code === 'P2002') {
+          duplicateCount++;
+        } else {
+          failedCount++;
+          errors.push(`Row ${itemNum}: Database insertion error (${err.message}).`);
+        }
       }
     }
 
@@ -1046,8 +1071,8 @@ router.post('/questions/import', async (req: AuthRequest, res: Response) => {
       message: `Successfully imported ${importedCount} question(s). ${duplicateCount} duplicates skipped. ${failedCount} failed.`,
     });
   } catch (error) {
-    console.error('Import error:', error);
-    return res.status(500).json({ error: 'Failed to process question bank import.' });
+    logger.error('Import error:', error);
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to process question bank import.' } });
   }
 });
 

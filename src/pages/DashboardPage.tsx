@@ -31,6 +31,7 @@ export const DashboardPage: React.FC = () => {
   const { navigate } = useRouter();
   const { user, loading: authLoading } = useAuth();
   const [data, setData] = useState<any>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -42,22 +43,24 @@ export const DashboardPage: React.FC = () => {
 
     async function loadDashboard() {
       try {
-        const token = localStorage.getItem('abhi_token');
-        const headers: Record<string, string> = {};
-        if (token) {
-          headers['Authorization'] = `Bearer ${token}`;
-        }
-
-        const res = await apiFetch('/api/dashboard', {
-          headers,
-          credentials: 'include',
-        });
-
+        // /api/dashboard is dynamic user data: apiFetch surfaces the real
+        // error instead of serving invented stats. Locally recorded attempt
+        // history (the user's own data) is still merged below.
         let json: any = null;
-        if (res.ok) {
-          try {
-            json = await res.json();
-          } catch {}
+        let serverFailed = false;
+        try {
+          const res = await apiFetch('/api/dashboard', {
+            credentials: 'include',
+          });
+          if (res.ok) {
+            try {
+              json = await res.json();
+            } catch {}
+          } else {
+            serverFailed = true;
+          }
+        } catch {
+          serverFailed = true;
         }
 
         // Merge locally completed attempts if available
@@ -66,7 +69,7 @@ export const DashboardPage: React.FC = () => {
           if (Array.isArray(localHistory) && localHistory.length > 0) {
             if (!json) {
               json = {
-                summary: { testsAttempted: 0, avgScore: 0, bestScore: 0, avgAccuracy: 0, streak: 1 },
+                summary: { testsAttempted: 0, avgScore: 0, bestScore: 0, avgAccuracy: 0, streak: 0 },
                 trendData: [],
                 weakSubjects: [],
                 recommendations: [],
@@ -97,8 +100,8 @@ export const DashboardPage: React.FC = () => {
             const testsAttempted = combinedRecent.length;
             const totalScore = combinedRecent.reduce((acc: number, t: any) => acc + (t.score || 0), 0);
             const totalAcc = combinedRecent.reduce((acc: number, t: any) => acc + (t.accuracy || 0), 0);
-            const avgScore = testsAttempted > 0 ? parseFloat((totalScore / testsAttempted).toFixed(1)) : 78.5;
-            const avgAccuracy = testsAttempted > 0 ? parseFloat((totalAcc / testsAttempted).toFixed(1)) : 84.5;
+            const avgScore = testsAttempted > 0 ? parseFloat((totalScore / testsAttempted).toFixed(1)) : 0;
+            const avgAccuracy = testsAttempted > 0 ? parseFloat((totalAcc / testsAttempted).toFixed(1)) : 0;
             const bestScore = Math.max(...combinedRecent.map((t: any) => t.score || 0));
 
             json.summary = {
@@ -106,7 +109,7 @@ export const DashboardPage: React.FC = () => {
               avgScore,
               bestScore,
               avgAccuracy,
-              streak: Math.max(1, json.summary?.streak || 1),
+              streak: json.summary?.streak ?? 0,
             };
 
             json.recentTests = combinedRecent;
@@ -123,6 +126,10 @@ export const DashboardPage: React.FC = () => {
 
         if (json) {
           setData(json);
+        } else if (serverFailed) {
+          setLoadError(
+            'Your dashboard data could not be loaded from the server, and no locally recorded attempts were found on this device.'
+          );
         }
       } catch (err) {
         logger.error('Failed to load dashboard:', err);
@@ -146,7 +153,9 @@ export const DashboardPage: React.FC = () => {
     return (
       <div className="mx-auto max-w-lg px-4 py-20 text-center space-y-4">
         <h2 className="font-serif text-2xl font-bold text-[var(--ink)]">Dashboard Unavailable</h2>
-        <p className="text-sm opacity-70">Please sign in to view your candidate dashboard.</p>
+        <p className="text-sm opacity-70">
+          {loadError || 'Please sign in to view your candidate dashboard.'}
+        </p>
         <Link href="/login" className="inline-block rounded bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white">
           Sign In
         </Link>

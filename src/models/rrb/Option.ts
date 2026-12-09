@@ -10,7 +10,7 @@ export class Option {
   private readonly _optionText: string;
   private readonly _isCorrect: boolean;
 
-  constructor(key: string, text: string, isCorrect: boolean, id?: string) {
+  constructor(key: string, text: string, isCorrect: boolean, id?: string, questionId?: string) {
     if (!key || !['A', 'B', 'C', 'D'].includes(key.toUpperCase())) {
       throw new Error(`Invalid option key '${key}'. Must be A, B, C, or D.`);
     }
@@ -21,7 +21,9 @@ export class Option {
     this._optionKey = key.toUpperCase();
     this._optionText = text.trim();
     this._isCorrect = Boolean(isCorrect);
-    this._id = id || `opt-${this._optionKey.toLowerCase()}-${Math.random().toString(36).substring(2, 9)}`;
+    // Deterministic id: an explicit id wins; otherwise derive from the owning
+    // question id + option key (stable across runs), falling back to the key.
+    this._id = id || (questionId ? `${questionId}-${this._optionKey.toLowerCase()}` : `opt-${this._optionKey.toLowerCase()}`);
   }
 
   // Getters (Encapsulated Read-Only Access)
@@ -42,8 +44,8 @@ export class Option {
   }
 
   // Factory Helper Method
-  public static create(key: string, text: string, isCorrect = false, id?: string): Option {
-    return new Option(key, text, isCorrect, id);
+  public static create(key: string, text: string, isCorrect = false, id?: string, questionId?: string): Option {
+    return new Option(key, text, isCorrect, id, questionId);
   }
 
   // Serialization to standard plain object

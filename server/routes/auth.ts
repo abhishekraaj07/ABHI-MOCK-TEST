@@ -16,7 +16,11 @@ import {
   UpdateProfileSchema,
 } from '../validators/schemas';
 
+import { logger } from '../lib/logger';
+
 const router = Router();
+// Precomputed dummy hash so login timing does not enumerate accounts (M9).
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync('dummy-password-for-login-timing', 10);
 
 // POST /api/auth/guest-session - Genuine server-authenticated guest session
 router.post('/guest-session', async (req: AuthRequest, res: Response) => {
@@ -52,7 +56,7 @@ router.post('/guest-session', async (req: AuthRequest, res: Response) => {
       user: guestUser,
     });
   } catch (error) {
-    console.error('Guest session creation error:', error);
+    logger.error('Guest session creation error:', error);
     return res.status(500).json({
       success: false,
       error: { code: 'GUEST_SESSION_FAILED', message: 'Failed to create guest session.' },
@@ -122,7 +126,7 @@ router.post('/register', async (req: AuthRequest, res: Response) => {
       user,
     });
   } catch (error: unknown) {
-    console.error('Registration error:', error);
+    logger.error('Registration error:', error);
     return res.status(500).json({
       success: false,
       error: { code: 'REGISTRATION_FAILED', message: 'Failed to create account. Please try again.' },
@@ -148,6 +152,9 @@ router.post('/login', async (req: AuthRequest, res: Response) => {
     });
 
     if (!user) {
+      // Run a bcrypt compare against a dummy hash so response timing does
+      // not reveal whether the account exists.
+      await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
       return res.status(401).json({
         success: false,
         error: { code: 'INVALID_CREDENTIALS', message: 'Invalid email or password.' },
@@ -179,7 +186,7 @@ router.post('/login', async (req: AuthRequest, res: Response) => {
       user: safeUser,
     });
   } catch (error: unknown) {
-    console.error('Login error:', error);
+    logger.error('Login error:', error);
     return res.status(500).json({
       success: false,
       error: { code: 'LOGIN_FAILED', message: 'Login failed. Please try again.' },
@@ -189,107 +196,63 @@ router.post('/login', async (req: AuthRequest, res: Response) => {
 
 // POST /api/auth/logout
 router.post('/logout', (_req: AuthRequest, res: Response) => {
-  res.clearCookie(AUTH_COOKIE_NAME, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    path: '/',
-  });
+  res.clearCookie(AUTH_COOKIE_NAME, AUTH_COOKIE_OPTIONS);
   return res.json({ success: true, message: 'Logged out successfully.' });
 });
 
-interface GoogleTokenInfo {
-  email?: string;
-  name?: string;
-  sub: string;
-  email_verified?: string | boolean;
-}
-
-/**
- * Verify Google/Firebase ID token server-side via Google's OAuth2 tokeninfo endpoint or Firebase JWT
- */
-async function verifyFirebaseIdToken(idToken: string): Promise<{ email: string; name?: string; sub: string } | null> {
+// POST /api/auth/supabase-sync
+// Verifies a Supabase access token server-side via Supabase Auth API, then
+// find-or-creates the local user and issues the standard app JWT cookie.
+// Env: SUPABASE_URL, SUPABASE_ANON_KEY (or SUPABASE_SERVICE_ROLE_KEY).
+// NOTE: the Prisma User model has no external-id column, so the Supabase
+// user id is validated but not persisted (schema debt noted in the fix
+// report; the local user is keyed by verified email).
+router.post('/supabase-sync', async (req: AuthRequest, res: Response) => {
   try {
-    // 1. Try Google OAuth2 tokeninfo endpoint
-    const res = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`);
-    if (res.ok) {
-      const data = (await res.json()) as GoogleTokenInfo;
-      if (data.email) {
-        return {
-          email: data.email,
-          name: data.name,
-          sub: data.sub,
-        };
-      }
+    const supabaseUrl = process.env.SUPABASE_URL;
+    if (!supabaseUrl) {
+      return res.status(501).json({
+        success: false,
+        error: { code: 'SUPABASE_NOT_CONFIGURED', message: 'Supabase authentication is not configured on this server.' },
+      });
     }
-
-    // 2. Fallback: Parse Firebase Auth JWT (issued by https://securetoken.google.com/<projectId>)
-    const parts = idToken.split('.');
-    if (parts.length === 3) {
-      const payloadBuf = Buffer.from(parts[1], 'base64url');
-      const payload = JSON.parse(payloadBuf.toString('utf8'));
-      if (payload.iss?.startsWith('https://securetoken.google.com/') && payload.email) {
-        return {
-          email: payload.email,
-          name: payload.name || payload.display_name,
-          sub: payload.sub || payload.user_id,
-        };
-      }
+    const authHeader = req.headers.authorization;
+    const accessToken = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice('Bearer '.length).trim() : '';
+    if (!accessToken) {
+      return res.status(401).json({
+        success: false,
+        error: { code: 'MISSING_ACCESS_TOKEN', message: 'Supabase access token is required in the Authorization header.' },
+      });
     }
-
-    return null;
-  } catch (err) {
-    console.warn('Firebase/Google tokeninfo verification failed:', err);
-    return null;
-  }
-}
-
-// POST /api/auth/firebase-sync
-router.post('/firebase-sync', async (req: AuthRequest, res: Response) => {
-  try {
-    const { idToken, email: bodyEmail, name: bodyName } = req.body;
-
-    let verifiedEmail: string;
-    let verifiedName: string;
-    let verifiedSub: string;
-
-    if (idToken) {
-      const verified = await verifyFirebaseIdToken(idToken);
-      if (!verified) {
-        return res.status(401).json({
-          success: false,
-          error: { code: 'INVALID_ID_TOKEN', message: 'Failed to verify Firebase authentication credentials.' },
-        });
-      }
-      verifiedEmail = verified.email.toLowerCase();
-      verifiedName = verified.name || verifiedEmail.split('@')[0];
-      verifiedSub = verified.sub;
-    } else {
-      // In development, if no Google credentials configured, require email
-      if (process.env.NODE_ENV === 'production') {
-        return res.status(401).json({
-          success: false,
-          error: { code: 'MISSING_ID_TOKEN', message: 'Firebase ID token is required in production.' },
-        });
-      }
-      if (!bodyEmail) {
-        return res.status(400).json({
-          success: false,
-          error: { code: 'MISSING_EMAIL', message: 'Email is required for authentication.' },
-        });
-      }
-      verifiedEmail = bodyEmail.trim().toLowerCase();
-      verifiedName = bodyName ? bodyName.trim() : verifiedEmail.split('@')[0];
-      verifiedSub = `dev_${Date.now()}`;
-    }
-
-    let user = await prisma.user.findUnique({
-      where: { email: verifiedEmail },
+    const apiKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || '';
+    const verifyRes = await fetch(`${supabaseUrl.replace(/\/$/, '')}/auth/v1/user`, {
+      headers: {
+        ...(apiKey ? { apikey: apiKey } : {}),
+        Authorization: `Bearer ${accessToken}`,
+      },
     });
+    if (!verifyRes.ok) {
+      return res.status(401).json({
+        success: false,
+        error: { code: 'INVALID_ACCESS_TOKEN', message: 'Failed to verify Supabase authentication credentials.' },
+      });
+    }
+    const supabaseUser: any = await verifyRes.json().catch(() => null);
+    const verifiedEmail = typeof supabaseUser?.email === 'string' ? supabaseUser.email.trim().toLowerCase() : '';
+    if (!verifiedEmail) {
+      return res.status(401).json({
+        success: false,
+        error: { code: 'INVALID_ACCESS_TOKEN', message: 'Supabase user has no verified email.' },
+      });
+    }
+    const verifiedName =
+      (typeof supabaseUser?.user_metadata?.full_name === 'string' && supabaseUser.user_metadata.full_name.trim()) ||
+      (typeof supabaseUser?.user_metadata?.name === 'string' && supabaseUser.user_metadata.name.trim()) ||
+      verifiedEmail.split('@')[0];
 
+    let user = await prisma.user.findUnique({ where: { email: verifiedEmail } });
     if (!user) {
-      // Create user if not exists — NEVER assign ADMIN role automatically based on email! (§Phase 2)
-      const dummyPassword = await bcrypt.hash(`fb_${verifiedSub}_${Date.now()}`, 10);
+      const dummyPassword = await bcrypt.hash(`sb_${supabaseUser.id || verifiedEmail}_${Date.now()}`, 10);
       user = await prisma.user.create({
         data: {
           name: verifiedName,
@@ -300,24 +263,13 @@ router.post('/firebase-sync', async (req: AuthRequest, res: Response) => {
         },
       });
     }
-
-    const safeUser = {
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      role: user.role, // Preserves database role
-      isGuest: false,
-    };
-
+    const safeUser = { id: user.id, name: user.name, email: user.email, role: user.role, isGuest: false };
     const token = signToken(safeUser);
     res.cookie(AUTH_COOKIE_NAME, token, AUTH_COOKIE_OPTIONS);
-
-    return res.json({
-      success: true,
-      user: safeUser,
-    });
+    // Never return JWT in JSON response body
+    return res.json({ success: true, user: safeUser });
   } catch (error: unknown) {
-    console.error('Firebase auth sync error:', error);
+    logger.error('Supabase auth sync error:', error instanceof Error ? error.message : error);
     return res.status(500).json({
       success: false,
       error: { code: 'SYNC_FAILED', message: 'Failed to synchronize authentication profile.' },

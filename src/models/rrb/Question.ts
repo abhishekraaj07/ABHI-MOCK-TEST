@@ -67,7 +67,7 @@ export abstract class BaseQuestion {
     this._topicId = props.topicId ? props.topicId.trim() : 'top-general';
     this._topicName = props.topicName.trim();
     this._questionText = props.questionText.trim();
-    this._options = props.options;
+    this._options = [...props.options];
     this._marks = props.marks !== undefined ? props.marks : 1.0;
     this._negativeMarks = props.negativeMarks !== undefined ? props.negativeMarks : 0.3333;
     this._explanation = props.explanation ? props.explanation.trim() : 'Detailed solution provided.';
@@ -133,7 +133,7 @@ export abstract class BaseQuestion {
       id: this._id,
       examId: this._examId,
       subjectId: this._subjectId,
-      subjectName: this.getSectionName(),
+      subjectName: this._subjectName,
       topicId: this._topicId,
       topicName: this._topicName,
       questionText: this._questionText,

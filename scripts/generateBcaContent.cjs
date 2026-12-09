@@ -1,4 +1,10 @@
 // scripts/generateBcaContent.cjs
+// DEPRECATED GUARD (audit F-13): this generator is superseded and must not
+// overwrite the master dataset. src/lib/dbData.json is the master — edit it directly.
+if (!process.argv.includes('--force')) {
+  console.error('DEPRECATED: generateBcaContent.cjs is disabled — dbData.json is the master, edit it directly. Re-run with --force only if you really intend to overwrite it.');
+  process.exit(1);
+}
 const fs = require('fs');
 const path = require('path');
 

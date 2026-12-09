@@ -27,8 +27,6 @@ import {
   Flag,
 } from 'lucide-react';
 import { QuestionReportModal } from '../components/QuestionReportModal';
-import { useAuth } from '../contexts/AuthContext';
-import { persistAttemptToFirestore } from '../lib/firebase';
 import { logger } from '../lib/logger';
 import {
   BarChart,
@@ -44,8 +42,8 @@ import {
 
 export const ResultPage: React.FC<{ attemptId: string }> = ({ attemptId }) => {
   const { navigate } = useRouter();
-  const { user } = useAuth();
   const [data, setData] = useState<ResultData | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeFilter, setActiveFilter] = useState<'ALL' | 'CORRECT' | 'WRONG' | 'UNANSWERED' | 'MARKED'>('ALL');
   const [expandedQuestions, setExpandedQuestions] = useState<Set<string>>(new Set());
@@ -63,7 +61,9 @@ export const ResultPage: React.FC<{ attemptId: string }> = ({ attemptId }) => {
       try {
         let json: RawResultResponse | null = null;
 
-        // 1. Check local saved results first (has candidate's actual responses)
+        // 1. Locally stored result — ONLY the record keyed by this exact
+        // attemptId (written by the submit flow for a just-submitted attempt).
+        // A record stored under any other id is never substituted.
         try {
           const localResults = JSON.parse(localStorage.getItem('abhi_local_results') || '{}');
           if (localResults[attemptId] && localResults[attemptId].result) {
@@ -71,13 +71,10 @@ export const ResultPage: React.FC<{ attemptId: string }> = ({ attemptId }) => {
           }
         } catch {}
 
+        // 2. Otherwise ask the server. A 404 here is a real "not found":
+        // no result is ever generated for an unknown attempt id.
         if (!json) {
-          const token = localStorage.getItem('abhi_token');
-          const headers: Record<string, string> = {};
-          if (token) headers['Authorization'] = `Bearer ${token}`;
-
           const res = await fetch(`/api/results/${attemptId}`, {
-            headers,
             credentials: 'include',
           });
 
@@ -89,8 +86,12 @@ export const ResultPage: React.FC<{ attemptId: string }> = ({ attemptId }) => {
         }
 
         if (!json || !json.result) {
-          const fallback = (await import('../lib/fallbackData')).getFallbackTestResult(attemptId);
-          json = fallback;
+          if (isMounted) {
+            setLoadError(
+              'No result was found for this attempt. The attempt id may be incorrect, or the result is not available on this deployment.'
+            );
+          }
+          return;
         }
 
         if (json && isMounted) {
@@ -104,41 +105,33 @@ export const ResultPage: React.FC<{ attemptId: string }> = ({ attemptId }) => {
             : (json as unknown as ResultData);
 
           if (normalized.result) {
-            normalized.result.score = typeof normalized.result.score === 'number' && !isNaN(normalized.result.score) ? normalized.result.score : 0;
-            normalized.result.totalMarks = Number(normalized.result.totalMarks) || 100;
-            normalized.result.percentage = typeof normalized.result.percentage === 'number' && !isNaN(normalized.result.percentage) ? normalized.result.percentage : Math.round((normalized.result.score / normalized.result.totalMarks) * 100);
-            normalized.result.accuracy = typeof normalized.result.accuracy === 'number' && !isNaN(normalized.result.accuracy) ? normalized.result.accuracy : 0;
+            // Never invent values for absent fields: numeric fields that the
+            // backend did not return stay null and render as "—". (Cohort
+            // stats rank/percentile/totalTakers/highestScore/avgScore are
+            // passed through untouched — null means "not available".)
+            const numOrNull = (v: unknown): number | null =>
+              typeof v === 'number' && !isNaN(v) ? v : null;
+            normalized.result.score = numOrNull(normalized.result.score) ?? 0;
+            normalized.result.totalMarks = numOrNull(normalized.result.totalMarks);
+            normalized.result.percentage =
+              numOrNull(normalized.result.percentage) ??
+              (normalized.result.totalMarks
+                ? Math.round((normalized.result.score / normalized.result.totalMarks) * 100)
+                : 0);
+            normalized.result.accuracy = numOrNull(normalized.result.accuracy) ?? 0;
             normalized.result.correctCount = Number(normalized.result.correctCount) || 0;
             normalized.result.wrongCount = Number(normalized.result.wrongCount) || 0;
             normalized.result.unansweredCount = Number(normalized.result.unansweredCount) || 0;
-            normalized.result.timeTaken = Number(normalized.result.timeTaken) || 1200;
-            normalized.result.durationMinutes = Number(normalized.result.durationMinutes) || 60;
-            normalized.result.submittedAt = normalized.result.submittedAt || new Date().toISOString();
+            normalized.result.timeTaken = numOrNull(normalized.result.timeTaken);
+            normalized.result.durationMinutes = numOrNull(normalized.result.durationMinutes);
+            normalized.result.rank = numOrNull(normalized.result.rank);
+            normalized.result.percentile = numOrNull(normalized.result.percentile);
+            normalized.result.totalTakers = numOrNull(normalized.result.totalTakers);
+            normalized.result.highestScore = numOrNull(normalized.result.highestScore);
+            normalized.result.avgScore = numOrNull(normalized.result.avgScore);
           }
 
           setData(normalized);
-
-          // Persist attempt to Firestore under user document if user is logged in
-          if (user?.id && normalized.result) {
-            persistAttemptToFirestore(user.id, {
-              id: normalized.result.attemptId,
-              userId: user.id,
-              testId: normalized.result.testId,
-              testTitle: normalized.result.testTitle,
-              examName: normalized.result.examName,
-              score: normalized.result.score,
-              totalMarks: normalized.result.totalMarks,
-              percentage: normalized.result.percentage,
-              accuracy: normalized.result.accuracy,
-              timeTaken: normalized.result.timeTaken,
-              status: 'COMPLETED',
-              startedAt: normalized.result.startedAt,
-              submittedAt: normalized.result.submittedAt,
-              correctCount: normalized.result.correctCount,
-              wrongCount: normalized.result.wrongCount,
-              unansweredCount: normalized.result.unansweredCount,
-            });
-          }
 
           // Animate score count-up
           const target = normalized.result.score || 0;
@@ -161,13 +154,9 @@ export const ResultPage: React.FC<{ attemptId: string }> = ({ attemptId }) => {
         }
       } catch (err) {
         logger.error('Failed to load result:', err);
-        try {
-          const fallback = (await import('../lib/fallbackData')).getFallbackTestResult(attemptId);
-          if (fallback && isMounted) {
-            setData(fallback);
-            setDisplayedScore(fallback.result?.score || 0);
-          }
-        } catch {}
+        if (isMounted) {
+          setLoadError('The result could not be loaded. Please check your connection and try again.');
+        }
       } finally {
         if (isMounted) {
           setLoading(false);
@@ -192,33 +181,57 @@ export const ResultPage: React.FC<{ attemptId: string }> = ({ attemptId }) => {
   };
 
   const handleToggleBookmark = async (qId: string) => {
-    try {
-      const token = localStorage.getItem('abhi_token');
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
+    // Local-first: bookmarks are kept as local UI state on deployments whose
+    // API does not accept bookmark writes (501). Flip the UI immediately and
+    // never claim the server stored it.
+    let nextValue = false;
+    setData((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        questions: prev.questions.map((q) => {
+          if (q.questionId !== qId) return q;
+          nextValue = !q.isBookmarked;
+          return { ...q, isBookmarked: nextValue };
+        }),
       };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
+    });
 
-      const res = await fetch('/api/bookmarks', {
+    try {
+      const stored = JSON.parse(localStorage.getItem('abhi_bookmarks') || '[]');
+      const filtered = stored.filter((b: any) => (b.questionId || b.id) !== qId);
+      if (nextValue) {
+        const q = data?.questions.find((item) => item.questionId === qId);
+        if (q) {
+          filtered.unshift({
+            id: `bm_${qId}`,
+            questionId: qId,
+            questionText: q.questionText,
+            subjectName: q.subjectName,
+            topicName: q.topicName,
+            examName: data?.result.examName || '',
+            difficulty: q.difficulty,
+            explanation: q.explanation || '',
+            correctOptionKey: q.correctOptionKey,
+            correctOptionText: q.correctOptionText,
+            createdAt: new Date().toISOString(),
+            options: q.options || [],
+          });
+        }
+      }
+      localStorage.setItem('abhi_bookmarks', JSON.stringify(filtered));
+    } catch {}
+
+    // Best-effort server sync; failure leaves the local state as-is.
+    try {
+      await fetch('/api/bookmarks', {
         method: 'POST',
-        headers,
+        headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({ questionId: qId }),
       });
-      if (res.ok) {
-        const json = await res.json();
-        setData((prev) => {
-          if (!prev) return prev;
-          return {
-            ...prev,
-            questions: prev.questions.map((q) =>
-              q.questionId === qId ? { ...q, isBookmarked: json.bookmarked } : q
-            ),
-          };
-        });
-      }
     } catch (e) {
-      logger.error(e);
+      logger.warn('Bookmark server sync skipped (local-only):', e);
     }
   };
 
@@ -226,11 +239,9 @@ export const ResultPage: React.FC<{ attemptId: string }> = ({ attemptId }) => {
     if (!data) return;
     setRetaking(true);
     try {
-      const token = localStorage.getItem('abhi_token');
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
       };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
 
       const res = await fetch(`/api/tests/${data.result.testId}/start`, {
         method: 'POST',
@@ -242,7 +253,7 @@ export const ResultPage: React.FC<{ attemptId: string }> = ({ attemptId }) => {
         navigate(`/test/${json.attemptId}`);
       } else {
         const fallback = (await import('../lib/fallbackData')).startFallbackTestAttempt(data.result.testId);
-        if (fallback.attemptId) {
+        if (fallback?.attemptId) {
           navigate(`/test/${fallback.attemptId}`);
         } else {
           alert(json.error || 'Could not restart test');
@@ -252,7 +263,7 @@ export const ResultPage: React.FC<{ attemptId: string }> = ({ attemptId }) => {
     } catch (e) {
       try {
         const fallback = (await import('../lib/fallbackData')).startFallbackTestAttempt(data.result.testId);
-        if (fallback.attemptId) {
+        if (fallback?.attemptId) {
           navigate(`/test/${fallback.attemptId}`);
           return;
         }
@@ -274,7 +285,9 @@ export const ResultPage: React.FC<{ attemptId: string }> = ({ attemptId }) => {
     return (
       <div className="mx-auto max-w-lg px-4 py-20 text-center space-y-4">
         <h2 className="font-serif text-2xl font-bold text-[var(--ink)]">Result Unavailable</h2>
-        <p className="text-sm opacity-70">The score evaluation for this attempt could not be found.</p>
+        <p className="text-sm opacity-70">
+          {loadError || 'The score evaluation for this attempt could not be found.'}
+        </p>
         <Link href="/dashboard" className="inline-block rounded bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white">
           Go to Dashboard
         </Link>
@@ -320,8 +333,9 @@ export const ResultPage: React.FC<{ attemptId: string }> = ({ attemptId }) => {
               {result.testTitle || 'Examination Result'}
             </h1>
             <p className="text-xs opacity-60 mt-1">
-              Submitted on {result.submittedAt && !isNaN(new Date(result.submittedAt).getTime()) ? new Date(result.submittedAt).toLocaleDateString() : new Date().toLocaleDateString()} at{' '}
-              {result.submittedAt && !isNaN(new Date(result.submittedAt).getTime()) ? new Date(result.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              {result.submittedAt && !isNaN(new Date(result.submittedAt).getTime())
+                ? `Submitted on ${new Date(result.submittedAt).toLocaleDateString()} at ${new Date(result.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                : 'Submission time unavailable'}
             </p>
           </div>
 
@@ -373,7 +387,7 @@ export const ResultPage: React.FC<{ attemptId: string }> = ({ attemptId }) => {
             <div className="font-serif text-5xl sm:text-6xl font-bold text-[var(--accent)] tracking-tight">
               {isNaN(displayedScore) ? (result.score || 0) : displayedScore}
             </div>
-            <div className="font-mono text-xs opacity-70">out of {result.totalMarks || 100} marks</div>
+            <div className="font-mono text-xs opacity-70">out of {result.totalMarks ?? '—'} marks</div>
             <div className="pt-2 text-xs font-mono font-semibold text-[var(--ink)]">
               Percentage: {typeof result.percentage === 'number' && !isNaN(result.percentage) ? result.percentage : 0}%
             </div>
@@ -394,37 +408,37 @@ export const ResultPage: React.FC<{ attemptId: string }> = ({ attemptId }) => {
             <div className="rounded border border-[var(--line)] bg-[var(--paper)] p-4 space-y-1">
               <div className="text-[10px] uppercase opacity-60 font-sans">Time Taken</div>
               <div className="font-serif text-2xl sm:text-3xl font-bold text-[var(--ink)]">
-                {formatSeconds(result.timeTaken)}
+                {result.timeTaken != null ? formatSeconds(result.timeTaken) : '—'}
               </div>
-              <div className="text-[10px] opacity-60">Limit: {result.durationMinutes || 60} mins</div>
+              <div className="text-[10px] opacity-60">Limit: {result.durationMinutes ?? '—'} mins</div>
             </div>
 
             <div className="rounded border border-[var(--line)] bg-[var(--paper)] p-4 space-y-1">
               <div className="text-[10px] uppercase opacity-60 font-sans">Cohort Rank</div>
               <div className="font-serif text-2xl sm:text-3xl font-bold text-[var(--accent)]">
-                {result.totalTakers > 1 ? `#${result.rank}` : '--'}
+                {result.rank != null ? `#${result.rank}` : '—'}
               </div>
               <div className="text-[10px] opacity-60">
-                {result.totalTakers > 1 ? `of ${result.totalTakers} candidates` : 'Pending attempts'}
+                {result.totalTakers != null ? `of ${result.totalTakers} candidates` : 'Cohort data unavailable'}
               </div>
             </div>
 
             <div className="rounded border border-[var(--line)] bg-[var(--paper)] p-4 space-y-1">
               <div className="text-[10px] uppercase opacity-60 font-sans">Percentile</div>
               <div className="font-serif text-2xl sm:text-3xl font-bold text-[var(--accent)]">
-                {result.totalTakers > 1 ? `${result.percentile}%` : '--'}
+                {result.percentile != null ? `${result.percentile}%` : '—'}
               </div>
               <div className="text-[10px] opacity-60">
-                {result.totalTakers > 1 ? 'Scored higher than cohort' : 'Pending attempts'}
+                {result.percentile != null ? 'Scored higher than cohort' : 'Cohort data unavailable'}
               </div>
             </div>
           </div>
         </div>
 
-        {/* Insufficient Cohort Data Notice (§8) */}
-        {result.totalTakers <= 1 && (
+        {/* Cohort statistics unavailable notice */}
+        {(result.rank == null || result.percentile == null) && (
           <div className="rounded border border-[var(--line)] bg-[var(--paper)] px-4 py-2.5 text-xs text-center opacity-80">
-            Rank/percentile becomes available after enough attempts are recorded.
+            Rank and percentile are not available for this attempt — the backend returned no cohort statistics.
           </div>
         )}
 
@@ -457,8 +471,12 @@ export const ResultPage: React.FC<{ attemptId: string }> = ({ attemptId }) => {
               <BarChart
                 data={[
                   { name: 'Your Score', score: result.score, fill: '#1E4D3A' },
-                  { name: 'Cohort Avg', score: result.avgScore, fill: '#7A766E' },
-                  { name: 'Highest', score: result.highestScore, fill: '#1B8A5A' },
+                  ...(result.avgScore != null
+                    ? [{ name: 'Cohort Avg', score: result.avgScore, fill: '#7A766E' }]
+                    : []),
+                  ...(result.highestScore != null
+                    ? [{ name: 'Highest', score: result.highestScore, fill: '#1B8A5A' }]
+                    : []),
                 ]}
                 margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
               >

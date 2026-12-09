@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { prisma } from '../db';
+import { logger } from '../lib/logger';
 
 const router = Router();
 
@@ -158,6 +159,8 @@ router.get('/', async (req: Request, res: Response) => {
     // Fetch attempts with user details (display name ONLY, never email!)
     const attempts = await prisma.attempt.findMany({
       where,
+      take: 1000,
+      orderBy: { submittedAt: 'desc' },
       include: {
         user: { select: { id: true, name: true } },
         test: { select: { totalMarks: true, exam: { select: { name: true, slug: true } } } },
@@ -167,8 +170,8 @@ router.get('/', async (req: Request, res: Response) => {
     const leaderboard = computeLeaderboard(attempts as any);
     return res.json({ leaderboard });
   } catch (error) {
-    console.error('Error fetching leaderboard:', error);
-    return res.status(500).json({ error: 'Failed to load leaderboard.' });
+    logger.error('Error fetching leaderboard:', error);
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to load leaderboard.' } });
   }
 });
 

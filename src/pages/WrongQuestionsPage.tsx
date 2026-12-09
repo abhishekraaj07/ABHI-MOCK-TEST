@@ -77,9 +77,7 @@ export const WrongQuestionsPage: React.FC = () => {
 
     async function fetchMistakes() {
       try {
-        const token = localStorage.getItem('abhi_token');
         const headers: Record<string, string> = {};
-        if (token) headers['Authorization'] = `Bearer ${token}`;
 
         const res = await apiFetch('/api/analytics/wrong-questions', {
           headers,

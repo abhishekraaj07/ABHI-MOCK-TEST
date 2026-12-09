@@ -1,4 +1,6 @@
+import { logger } from '../lib/logger';
 import { Router, Request, Response } from 'express';
+import { AuthRequest, authenticate } from '../middleware/auth';
 import { GoogleGenAI } from '@google/genai';
 
 const router = Router();
@@ -69,7 +71,7 @@ router.get('/personas', (_req: Request, res: Response) => {
 });
 
 // POST /api/gemini/chat
-router.post('/chat', async (req: Request, res: Response) => {
+router.post('/chat', authenticate, async (req: AuthRequest, res: Response) => {
   try {
     const {
       messages,
@@ -103,7 +105,7 @@ router.post('/chat', async (req: Request, res: Response) => {
     }
 
     // Validate or default model
-    let targetModel: string = SUPPORTED_MODELS.includes(model) ? model : 'gemini-2.5-flash';
+    const targetModel: string = SUPPORTED_MODELS.includes(model) ? model : 'gemini-2.5-flash';
 
     // Base system instruction
     let systemInstruction = PERSONA_INSTRUCTIONS[persona] || PERSONA_INSTRUCTIONS['exam-mentor'];
@@ -154,12 +156,12 @@ router.post('/chat', async (req: Request, res: Response) => {
       timestamp: Date.now(),
     });
   } catch (error: any) {
-    console.error('Gemini chat error:', error);
+    logger.error('Gemini chat error:', error);
     return res.status(500).json({
       success: false,
       error: {
         code: 'AI_PROCESSING_ERROR',
-        message: error?.message || 'Failed to process conversation with Gemini.',
+        message: 'Failed to process conversation with Gemini.',
       },
     });
   }

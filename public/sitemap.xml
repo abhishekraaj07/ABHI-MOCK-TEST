@@ -1,52 +1,52 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://abhimocktest.com/</loc>
+    <loc>https://abhi-mock-test.pages.dev/</loc>
     <priority>1.0</priority>
     <changefreq>daily</changefreq>
   </url>
   <url>
-    <loc>https://abhimocktest.com/exams</loc>
+    <loc>https://abhi-mock-test.pages.dev/exams</loc>
     <priority>0.9</priority>
     <changefreq>weekly</changefreq>
   </url>
   <url>
-    <loc>https://abhimocktest.com/mock-tests</loc>
+    <loc>https://abhi-mock-test.pages.dev/mock-tests</loc>
     <priority>0.9</priority>
     <changefreq>daily</changefreq>
   </url>
   <url>
-    <loc>https://abhimocktest.com/practice</loc>
+    <loc>https://abhi-mock-test.pages.dev/practice</loc>
     <priority>0.8</priority>
     <changefreq>weekly</changefreq>
   </url>
   <url>
-    <loc>https://abhimocktest.com/leaderboard</loc>
+    <loc>https://abhi-mock-test.pages.dev/leaderboard</loc>
     <priority>0.7</priority>
     <changefreq>daily</changefreq>
   </url>
   <url>
-    <loc>https://abhimocktest.com/about</loc>
+    <loc>https://abhi-mock-test.pages.dev/about</loc>
     <priority>0.6</priority>
     <changefreq>monthly</changefreq>
   </url>
   <url>
-    <loc>https://abhimocktest.com/faq</loc>
+    <loc>https://abhi-mock-test.pages.dev/faq</loc>
     <priority>0.6</priority>
     <changefreq>monthly</changefreq>
   </url>
   <url>
-    <loc>https://abhimocktest.com/contact</loc>
+    <loc>https://abhi-mock-test.pages.dev/contact</loc>
     <priority>0.5</priority>
     <changefreq>monthly</changefreq>
   </url>
   <url>
-    <loc>https://abhimocktest.com/privacy</loc>
+    <loc>https://abhi-mock-test.pages.dev/privacy</loc>
     <priority>0.3</priority>
     <changefreq>yearly</changefreq>
   </url>
   <url>
-    <loc>https://abhimocktest.com/terms</loc>
+    <loc>https://abhi-mock-test.pages.dev/terms</loc>
     <priority>0.3</priority>
     <changefreq>yearly</changefreq>
   </url>

@@ -9,6 +9,20 @@ import {
   collectWrongQuestions,
 } from '../src/lib/answerFeedback';
 import { onRequest as edgeOnRequest } from '../functions/api/[[path]]';
+import dbDataRaw from '../src/lib/dbData.json';
+
+// Ground truth derived from the shipped question bank (audit Tests F-04):
+// the Edge test below used to hard-code the test id 'test-bca-dbms-100',
+// question 'bca-dbms-q002' and selection 'A'. It now picks a Sectional test
+// and question from dbData and uses the key actually stored there.
+const dbDataRT = dbDataRaw as { testsWithQuestions: any[] };
+const sectionalTestRT = (dbDataRT.testsWithQuestions || []).find(
+  (t: any) => t.testType === 'Sectional' && Array.isArray(t.questions) && t.questions.length > 0
+);
+assert.ok(sectionalTestRT, 'dbData must contain a Sectional test with questions');
+const sectionalQuestionRT = sectionalTestRT.questions[0];
+const sectionalCorrectKeyRT = sectionalQuestionRT.options.find((o: any) => o.isCorrect)?.optionKey;
+assert.ok(sectionalCorrectKeyRT, 'sectional question must have a correct option');
 
 describe('TDD: Real-Time Instant Solution, Recall & Option Balance Optimizations', () => {
   it('supports instant answer reveal on Practice and Sectional subject drills, never Full Length or Previous Year', () => {
@@ -26,25 +40,29 @@ describe('TDD: Real-Time Instant Solution, Recall & Option Balance Optimizations
     assert.equal(shouldAutoSubmitOnSelect(false, false), false);
   });
 
-  it('Edge API returns instant right/wrong feedback for Sectional BCA subject test (test-bca-dbms-100) when submitAnswer is true', async () => {
-    const request = new Request('https://mock-test-abhi.pages.dev/api/attempts/att_test-bca-dbms-100_1000/answer', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        questionId: 'bca-dbms-q002',
-        selectedOption: 'A',
-        isMarked: false,
-        timeSpent: 4,
-        submitAnswer: true,
-      }),
-    });
+  it('Edge API returns instant right/wrong feedback for a Sectional subject test when submitAnswer is true', async () => {
+    const request = new Request(
+      `https://mock-test-abhi.pages.dev/api/attempts/att_${sectionalTestRT.id}_1000/answer`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          questionId: sectionalQuestionRT.id,
+          selectedOption: sectionalCorrectKeyRT,
+          isMarked: false,
+          timeSpent: 4,
+          submitAnswer: true,
+        }),
+      }
+    );
     const response = await edgeOnRequest({ request, env: {} });
     const body = await response.json();
     assert.equal(response.status, 200);
     assert.equal(body.success, true);
     assert.ok(body.feedback !== null && typeof body.feedback === 'object');
-    assert.equal(typeof body.feedback.isCorrect, 'boolean');
-    assert.ok(Boolean(body.feedback.correctOptionKey));
+    // The stored key was selected, so the feedback must agree with dbData.
+    assert.equal(body.feedback.isCorrect, true);
+    assert.equal(body.feedback.correctOptionKey, sectionalCorrectKeyRT);
     assert.ok(Boolean(body.feedback.explanation));
   });
 
@@ -71,6 +89,14 @@ describe('TDD: Real-Time Instant Solution, Recall & Option Balance Optimizations
     assert.deepEqual(missed.map((q) => q.id), ['q2']);
   });
 
+  // INTENTIONAL content change-detector (audit Tests F-04): this test pins
+  // properties of the shipped question-bank CONTENT (100 questions per BCA
+  // subject, A/B/C/D correct answers balanced within 20..30 per subject,
+  // subject Practice tests present). It is supposed to fail when the bank's
+  // shape/balance changes. It deliberately does NOT pin any individual
+  // question's answer key — the previous hard-coded spot-check
+  // ('bca-dbms-q026' must be 'B') was removed; behavioural tests derive
+  // keys from dbData instead.
   it('BCA 400 question bank in dbData.json has balanced A/B/C/D correct answers and subject Practice tests', () => {
     const dbPath = path.resolve(process.cwd(), 'src', 'lib', 'dbData.json');
     const db = JSON.parse(fs.readFileSync(dbPath, 'utf-8'));
@@ -92,9 +118,6 @@ describe('TDD: Real-Time Instant Solution, Recall & Option Balance Optimizations
         );
       }
     }
-
-    const q26 = db.questions.find((q: any) => q.id === 'bca-dbms-q026');
-    assert.equal(q26?.options.find((o: any) => o.isCorrect)?.optionKey, 'B');
 
     const bcaPracticeTests = db.tests.filter(
       (t: any) => t.examId === 'bca-5th-sem-ccsu' && t.testType === 'Practice'

@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { signToken, requireAdmin, AuthRequest } from '../server/middleware/auth';
+import { onRequest as edgeOnRequest } from '../functions/api/[[path]]';
 
 describe('Guest Mode Authentication & Access Control Tests', () => {
   it('Signs JWT token with isGuest flag preserved', () => {
@@ -82,9 +83,29 @@ describe('Guest Mode Authentication & Access Control Tests', () => {
     assert.strictEqual(nextCalled, true, 'requireAdmin must allow verified administrator.');
   });
 
-  it('Validates guest email formatting and transient properties', () => {
-    const guestId = 'a1b2c3d4';
-    const guestEmail = `guest_${guestId}@guest.abhimocktest.com`;
-    assert.match(guestEmail, /^guest_[a-z0-9]+@guest\.abhimocktest\.com$/);
+  // Rewritten (audit Tests F-02): the previous version regex-matched a
+  // guest email string constructed inside the test itself. This version
+  // drives the REAL edge guest-session handler and checks the user it
+  // actually issues.
+  it('edge guest-session issues a guest user whose email matches the guest address format', async () => {
+    const request = new Request('https://mock-test-abhi.pages.dev/api/auth/guest-session', {
+      method: 'POST',
+    });
+    const response = await edgeOnRequest({ request, env: {} });
+    assert.strictEqual(response.status, 201);
+
+    const body = await response.json();
+    assert.strictEqual(body.success, true);
+    assert.ok(body.user, 'guest-session must return a user');
+    assert.match(
+      body.user.email,
+      /^guest_[a-z0-9]+@guest\.abhimocktest\.com$/,
+      'issued guest email must follow the guest address format'
+    );
+    assert.strictEqual(body.user.isGuest, true, 'issued user must be flagged as guest');
+    assert.strictEqual(body.user.role, 'USER', 'issued guest must not receive an elevated role');
+
+    const setCookie = response.headers.get('set-cookie') || '';
+    assert.ok(setCookie.startsWith('token='), 'guest-session must set the session cookie');
   });
 });

@@ -1,9 +1,20 @@
 import { Router, Response } from 'express';
 import { prisma } from '../db';
+import { logger } from '../lib/logger';
 import { AuthRequest, optionalAuth, authenticate } from '../middleware/auth';
 import { score } from '../scoring';
 
 const router = Router();
+
+function deterministicHash(input: string): number {
+  // FNV-1a style full-string hash (not just first char) for deterministic shuffle
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
 
 function getTodayString(): string {
   const now = new Date();
@@ -50,16 +61,14 @@ router.get('/', optionalAuth, async (req: AuthRequest, res: Response) => {
       });
 
       if (pool.length > 0) {
-        // Shuffle pool deterministically based on date string hash
-        const dateSum = today.split('').reduce((acc, c) => acc + c.charCodeAt(0), 0);
+        // Deterministic shuffle using a full hash of id+date (stable per day)
         const shuffled = [...pool].sort(
-          (a, b) =>
-            ((a.id.charCodeAt(0) * dateSum) % 100) -
-            ((b.id.charCodeAt(0) * dateSum) % 100)
+          (a, b) => deterministicHash(`${a.id}:${today}`) - deterministicHash(`${b.id}:${today}`)
         );
         const selected = shuffled.slice(0, 5);
 
-        challenge = await prisma.dailyChallenge.create({
+        try {
+          challenge = await prisma.dailyChallenge.create({
           data: {
             date: today,
             title: `Daily Sprint Challenge — ${new Date().toLocaleDateString('en-US', {
@@ -92,12 +101,36 @@ router.get('/', optionalAuth, async (req: AuthRequest, res: Response) => {
               orderBy: { order: 'asc' },
             },
           },
-        });
+          });
+        } catch (e: any) {
+          // Unique-violation race: another request created today's challenge first.
+          if (e?.code === 'P2002') {
+            challenge = await prisma.dailyChallenge.findUnique({
+              where: { date: today },
+              include: {
+                questions: {
+                  include: {
+                    question: {
+                      include: {
+                        options: { select: { id: true, optionKey: true, optionText: true } },
+                        subject: { select: { name: true } },
+                        topic: { select: { name: true } },
+                      },
+                    },
+                  },
+                  orderBy: { order: 'asc' },
+                },
+              },
+            });
+          } else {
+            throw e;
+          }
+        }
       }
     }
 
     if (!challenge) {
-      return res.status(404).json({ error: 'No questions available to form daily challenge.' });
+      return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'No questions available to form daily challenge.' } });
     }
 
     // Check if current user already attempted today
@@ -178,8 +211,8 @@ router.get('/', optionalAuth, async (req: AuthRequest, res: Response) => {
       userAttempt,
     });
   } catch (error) {
-    console.error('Daily challenge error:', error);
-    return res.status(500).json({ error: 'Failed to retrieve daily challenge.' });
+    logger.error('Daily challenge error:', error);
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to retrieve daily challenge.' } });
   }
 });
 
@@ -190,7 +223,7 @@ router.post('/submit', authenticate, async (req: AuthRequest, res: Response) => 
     const { challengeId, answers, timeTaken } = req.body;
 
     if (!challengeId || typeof challengeId !== 'string') {
-      return res.status(400).json({ error: 'Challenge ID is required.' });
+      return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Challenge ID is required.' } });
     }
 
     const challenge = await prisma.dailyChallenge.findUnique({
@@ -207,7 +240,7 @@ router.post('/submit', authenticate, async (req: AuthRequest, res: Response) => 
     });
 
     if (!challenge) {
-      return res.status(404).json({ error: 'Daily challenge not found.' });
+      return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Daily challenge not found.' } });
     }
 
     // Prevent duplicate submission
@@ -278,8 +311,8 @@ router.post('/submit', authenticate, async (req: AuthRequest, res: Response) => 
       message: 'Daily challenge completed! Streak incremented.',
     });
   } catch (error) {
-    console.error('Daily challenge submission error:', error);
-    return res.status(500).json({ error: 'Failed to submit daily challenge.' });
+    logger.error('Daily challenge submission error:', error);
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to submit daily challenge.' } });
   }
 });
 

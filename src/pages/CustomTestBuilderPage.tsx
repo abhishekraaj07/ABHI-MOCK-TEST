@@ -81,11 +81,9 @@ export const CustomTestBuilderPage: React.FC = () => {
     setCreating(true);
 
     try {
-      const token = localStorage.getItem('abhi_token');
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
       };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
 
       const res = await apiFetch('/api/tests/custom', {
         method: 'POST',

@@ -1,5 +1,6 @@
 import { Router, Response } from 'express';
 import { prisma } from '../db';
+import { logger } from '../lib/logger';
 import { AuthRequest, authenticate, optionalAuth } from '../middleware/auth';
 
 const router = Router();
@@ -76,6 +77,7 @@ router.get('/', async (req: AuthRequest, res: Response) => {
 
     const tests = await prisma.test.findMany({
       where,
+      take: 1000,
       include: {
         exam: { select: { id: true, name: true, slug: true } },
         subject: { select: { id: true, name: true } },
@@ -110,8 +112,8 @@ router.get('/', async (req: AuthRequest, res: Response) => {
 
     return res.json({ tests: formatted });
   } catch (error) {
-    console.error('Error fetching tests:', error);
-    return res.status(500).json({ error: 'Failed to retrieve test library.' });
+    logger.error('Error fetching tests:', error);
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to retrieve test library.' } });
   }
 });
 
@@ -135,7 +137,7 @@ router.get('/:id', optionalAuth, async (req: AuthRequest, res: Response) => {
     });
 
     if (!test) {
-      return res.status(404).json({ error: 'Test not found.' });
+      return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Test not found.' } });
     }
 
     // Check if current user has an ongoing attempt
@@ -184,8 +186,8 @@ router.get('/:id', optionalAuth, async (req: AuthRequest, res: Response) => {
       },
     });
   } catch (error) {
-    console.error('Error fetching test instructions:', error);
-    return res.status(500).json({ error: 'Failed to retrieve test details.' });
+    logger.error('Error fetching test instructions:', error);
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to retrieve test details.' } });
   }
 });
 
@@ -206,32 +208,24 @@ router.post('/:id/start', authenticate, async (req: AuthRequest, res: Response) 
     });
 
     if (!test) {
-      return res.status(404).json({ error: 'Test not found.' });
+      return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Test not found.' } });
     }
 
     if (!test.isPublished) {
-      return res.status(403).json({ error: 'This test is currently unpublished.' });
+      return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'This test is currently unpublished.' } });
     }
 
-    // Resume existing in-progress attempt if exists
-    const existingAttempt = await prisma.attempt.findFirst({
-      where: {
-        userId,
-        testId: test.id,
-        status: 'IN_PROGRESS',
-      },
-    });
-
-    if (existingAttempt) {
-      return res.json({
-        attemptId: existingAttempt.id,
-        resumed: true,
-        message: 'Resuming existing in-progress attempt.',
+    // Create/resume atomically: the IN_PROGRESS check is INSIDE the
+    // transaction and re-checked immediately before create, so concurrent
+    // starts cannot both create. (SQLite serialises write transactions;
+    // there is no (userId,testId,status) unique constraint in the schema.)
+    const txResult = await prisma.$transaction(async (tx) => {
+      const existingAttempt = await tx.attempt.findFirst({
+        where: { userId, testId: test.id, status: 'IN_PROGRESS' },
       });
-    }
-
-    // Create new attempt atomically in a database transaction (§Phase 11)
-    const attempt = await prisma.$transaction(async (tx) => {
+      if (existingAttempt) {
+        return { attempt: existingAttempt, resumed: true };
+      }
       const newAttempt = await tx.attempt.create({
         data: {
           userId,
@@ -264,18 +258,26 @@ router.post('/:id/start', authenticate, async (req: AuthRequest, res: Response) 
         });
       }
 
-      return newAttempt;
+      return { attempt: newAttempt, resumed: false };
     });
+
+    if (txResult.resumed) {
+      return res.json({
+        attemptId: txResult.attempt.id,
+        resumed: true,
+        message: 'Resuming existing in-progress attempt.',
+      });
+    }
 
     return res.json({
       success: true,
-      attemptId: attempt.id,
+      attemptId: txResult.attempt.id,
       resumed: false,
       message: 'New test attempt initialized successfully.',
     });
   } catch (error) {
-    console.error('Error starting test:', error);
-    return res.status(500).json({ error: 'Failed to start test attempt.' });
+    logger.error('Error starting test:', error);
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to start test attempt.' } });
   }
 });
 
@@ -301,7 +303,7 @@ router.post('/custom', authenticate, async (req: AuthRequest, res: Response) => 
     } = req.body;
 
     if (!examId) {
-      return res.status(400).json({ error: 'Target examination is required.' });
+      return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Target examination is required.' } });
     }
 
     const exam = await prisma.exam.findFirst({
@@ -309,7 +311,7 @@ router.post('/custom', authenticate, async (req: AuthRequest, res: Response) => 
     });
 
     if (!exam) {
-      return res.status(404).json({ error: 'Selected examination not found.' });
+      return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Selected examination not found.' } });
     }
 
     const count = clampQuestionCount(questionCount);
@@ -375,8 +377,8 @@ router.post('/custom', authenticate, async (req: AuthRequest, res: Response) => 
       message: 'Custom test generated successfully from question bank.',
     });
   } catch (error) {
-    console.error('Custom test generation error:', error);
-    return res.status(500).json({ error: 'Failed to create custom test.' });
+    logger.error('Custom test generation error:', error);
+    return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to create custom test.' } });
   }
 });
 

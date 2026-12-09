@@ -106,11 +106,9 @@ export const SettingsPage: React.FC = () => {
 
     setUpdatingPassword(true);
     try {
-      const token = localStorage.getItem('abhi_token');
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
       };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
 
       const res = await fetch('/api/auth/change-password', {
         method: 'POST',
@@ -126,7 +124,15 @@ export const SettingsPage: React.FC = () => {
         setConfirmPassword('');
       } else {
         const d = await res.json();
-        setPasswordStatus({ type: 'error', message: d.error || 'Failed to update password.' });
+        setPasswordStatus({
+          type: 'error',
+          message:
+            d.error?.message ||
+            (typeof d.error === 'string' ? d.error : null) ||
+            (res.status === 501
+              ? 'Password change is not available on this deployment.'
+              : 'Failed to update password.'),
+        });
       }
     } catch {
       setPasswordStatus({ type: 'error', message: 'Network error. Please try again.' });
