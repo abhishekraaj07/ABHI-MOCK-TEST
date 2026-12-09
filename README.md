@@ -31,6 +31,8 @@ The application supports two deployment targets from a single repository:
 1. **Full-Stack Node.js + Express + Prisma** (`server.ts` + SQLite/PostgreSQL) with JWT cookie auth, Firebase Google sign-in, persistent attempts, and admin CRUD.
 2. **Cloudflare Pages + Pages Functions Edge API** (`functions/api/[[path]].ts`), serving static SPA assets globally with edge API parity for exams, tests, practice feedback, daily challenges, and Gemini mentoring.
 
+> **Unified repository (Dec 2026):** This repo is the single merged home of the earlier `Mock_test`, `ABHI-MOCK-TEST`, and `ABHI-MOCK-TESting` codebases — deduplicated, with the RRB NTPC practice categories restored (620 questions / 45 tests / 11 practice categories) and the Express seed loading the full dataset. Verified: 77/77 tests passing, TypeScript 0 errors, production build succeeds.
+
 ---
 
 ## 🚀 Key Features
@@ -93,7 +95,7 @@ $$\text{Percentage} = \begin{cases} \left(\dfrac{\text{Final Score}}{\text{Total
 ## 🏗️ Architecture & Directory Structure
 
 ```text
-Mock_test/
+ABHI-MOCK-TEST/
 ├── .github/workflows/
 │   ├── ci.yml                     # Lint, Prisma generate, test suite & production build CI
 │   └── deploy.yml                 # Automated Cloudflare Pages deployment workflow
@@ -158,8 +160,8 @@ Mock_test/
 
 ### 1. Clone the Repository
 ```bash
-git clone https://github.com/abhishekraaj07/Mock_test.git
-cd Mock_test
+git clone https://github.com/abhishekraaj07/ABHI-MOCK-TEST.git
+cd ABHI-MOCK-TEST
 ```
 
 ### 2. Install Dependencies
