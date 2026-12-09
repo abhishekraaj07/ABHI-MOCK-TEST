@@ -1,4 +1,9 @@
 import dbDataRaw from '../../src/lib/dbData.json';
+import {
+  type AnswerFeedback,
+  evaluateAnswerFeedback,
+  shouldRevealAnswerFeedback,
+} from '../../src/lib/answerFeedback';
 
 const dbData = dbDataRaw as {
   tests: any[];
@@ -229,6 +234,78 @@ function generatePedagogicalFallback(prompt: string, _persona: string = 'exam-me
 Feel free to paste any specific question or formula, and I will dissect the options, traps, and fastest shortcut!`;
 }
 
+
+const VALID_OPTION_KEYS = new Set(['A', 'B', 'C', 'D']);
+
+/**
+ * Records an answer response at the edge and reveals feedback only when
+ * explicitly submitted inside a Practice-mode test.
+ */
+async function handleAttemptAnswer(request: Request, attemptId: string): Promise<Response> {
+  let body: any = null;
+  try {
+    body = await request.json();
+  } catch {
+    return json(
+      { success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid JSON payload.' } },
+      400
+    );
+  }
+
+  const questionId = typeof body?.questionId === 'string' ? body.questionId.trim() : '';
+  if (!questionId) {
+    return json(
+      { success: false, error: { code: 'VALIDATION_ERROR', message: 'Question ID is required.' } },
+      400
+    );
+  }
+
+  const rawSelected = body?.selectedOption;
+  const selectedOption = rawSelected === undefined ? null : rawSelected;
+  if (selectedOption !== null && (typeof selectedOption !== 'string' || !VALID_OPTION_KEYS.has(selectedOption))) {
+    return json(
+      { success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid option key.' } },
+      400
+    );
+  }
+
+  const testId = parseTestIdFromAttempt(attemptId);
+  const test = findTest(testId);
+  const questions = getQuestionsForTest(testId);
+  const question = questions.find(
+    (q: any, idx: number) => (q.id || q.questionId || `q-${idx + 1}`) === questionId
+  );
+
+  if (!question) {
+    return json(
+      { success: false, error: { code: 'INVALID_QUESTION', message: 'Question does not belong to this test.' } },
+      400
+    );
+  }
+
+  const submitAnswer = body?.submitAnswer === true;
+  const isMarked = Boolean(body?.isMarked);
+  let feedback: AnswerFeedback | null = null;
+  if (shouldRevealAnswerFeedback(test?.testType || '', submitAnswer) && selectedOption) {
+    feedback = evaluateAnswerFeedback(
+      selectedOption,
+      question.options || [],
+      question.explanation,
+      question.shortcut
+    );
+  }
+
+  return json({
+    success: true,
+    message: 'Response recorded',
+    answer: {
+      questionId,
+      selectedOption,
+      isMarked,
+    },
+    feedback,
+  });
+}
 
 export async function onRequest(context: any): Promise<Response> {
   const { request } = context;
@@ -802,8 +879,9 @@ export async function onRequest(context: any): Promise<Response> {
   }
 
   // 10b. /api/attempts/:id/answer
-  if (pathname.match(/^\/api\/attempts\/[^/]+\/answer$/) && method === 'POST') {
-    return json({ success: true, message: 'Response recorded' });
+  const answerMatch = pathname.match(/^\/api\/attempts\/([^/]+)\/answer$/);
+  if (answerMatch && method === 'POST') {
+    return handleAttemptAnswer(request, answerMatch[1]);
   }
 
   // 10c. /api/attempts/:id/submit
@@ -1010,6 +1088,7 @@ export async function onRequest(context: any): Promise<Response> {
         negativeMarks: test?.negativeMarks ?? 0.25,
         totalMarks: test?.totalMarks || 100,
         isPracticeMode: test?.testType === 'Practice',
+        allowsInstantSolution: test?.testType === 'Practice' || test?.testType === 'Sectional',
       },
       questions: qList,
     });

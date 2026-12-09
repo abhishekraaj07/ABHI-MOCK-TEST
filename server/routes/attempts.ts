@@ -3,31 +3,14 @@ import { prisma } from '../db';
 import { AuthRequest, authenticate } from '../middleware/auth';
 import { score, scoreItemizedQuestions } from '../scoring';
 import { SaveAnswerSchema } from '../validators/schemas';
+import {
+  type AnswerFeedback,
+  evaluateAnswerFeedback,
+  shouldRevealAnswerFeedback,
+} from '../../src/lib/answerFeedback';
 
-export interface AnswerFeedback {
-  isCorrect: boolean;
-  correctOptionKey: string;
-  correctOptionText: string;
-  explanation: string | null;
-  shortcut: string | null;
-}
-
-export function evaluateAnswerFeedback(
-  selectedOption: string | null | undefined,
-  options: Array<{ optionKey: string; optionText: string; isCorrect: boolean }>,
-  explanation?: string | null,
-  shortcut?: string | null
-): AnswerFeedback | null {
-  if (!selectedOption) return null;
-  const correctOpt = options.find((o) => o.isCorrect);
-  return {
-    isCorrect: correctOpt ? correctOpt.optionKey === selectedOption : false,
-    correctOptionKey: correctOpt?.optionKey || '',
-    correctOptionText: correctOpt?.optionText || '',
-    explanation: explanation || null,
-    shortcut: shortcut || null,
-  };
-}
+export type { AnswerFeedback };
+export { evaluateAnswerFeedback, shouldRevealAnswerFeedback };
 
 const router = Router();
 
@@ -205,18 +188,12 @@ router.get('/:id', authenticate, async (req: AuthRequest, res: Response) => {
             id: opt.id,
             optionKey: opt.optionKey,
             optionText: opt.optionText,
-            ...(isPracticeMode ? { isCorrect: opt.isCorrect } : {}),
           }))
           .sort((a, b) => a.optionKey.localeCompare(b.optionKey)),
         selectedOption: ans?.selectedOption || null,
         isMarked: ans?.isMarked || false,
         timeSpent: ans?.timeSpent || 0,
       };
-
-      if (isPracticeMode) {
-        mappedQuestion.explanation = q.explanation;
-        mappedQuestion.shortcut = q.shortcut;
-      }
 
       return mappedQuestion;
     });
@@ -238,6 +215,7 @@ router.get('/:id', authenticate, async (req: AuthRequest, res: Response) => {
         negativeMarks: attempt.test.negativeMarks,
         totalMarks: attempt.test.totalMarks,
         isPracticeMode,
+        allowsInstantSolution: isPracticeMode || attempt.test.testType === 'Sectional',
       },
       questions,
     });
@@ -269,6 +247,7 @@ router.post('/:id/answer', authenticate, async (req: AuthRequest, res: Response)
     }
 
     const { questionId, selectedOption, isMarked, timeSpent } = parseResult.data;
+    const submitAnswer = req.body?.submitAnswer === true;
 
     const attempt = await prisma.attempt.findUnique({
       where: { id },
@@ -358,7 +337,7 @@ router.post('/:id/answer', authenticate, async (req: AuthRequest, res: Response)
 
     // Compute instant answer feedback for real-time practice and explanation
     let feedback: AnswerFeedback | null = null;
-    if (selectedOption) {
+    if (shouldRevealAnswerFeedback(attempt.test.testType, submitAnswer) && selectedOption) {
       const qData = await prisma.question.findUnique({
         where: { id: questionId },
         include: { options: true },
@@ -429,6 +408,14 @@ router.post('/:id/submit', authenticate, async (req: AuthRequest, res: Response)
       });
     }
 
+    if (attempt.status === 'EXPIRED') {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'ATTEMPT_EXPIRED', message: 'The examination time limit has expired.' },
+        expired: true,
+      });
+    }
+
     // Idempotent: if already completed, return existing score directly (§Phase 6)
     if (attempt.status === 'COMPLETED') {
       return res.json({
@@ -443,6 +430,16 @@ router.post('/:id/submit', authenticate, async (req: AuthRequest, res: Response)
 
     const test = attempt.test;
     const submittedAt = new Date();
+    const elapsedSecondsAtSubmit = (submittedAt.getTime() - new Date(attempt.startedAt).getTime()) / 1000;
+    const gracePeriodSeconds = 30;
+    if (test.testType !== 'Practice' && elapsedSecondsAtSubmit > (test.duration * 60 + gracePeriodSeconds)) {
+      await prisma.attempt.update({ where: { id: attempt.id }, data: { status: 'EXPIRED' } });
+      return res.status(403).json({
+        success: false,
+        error: { code: 'ATTEMPT_EXPIRED', message: 'The examination time limit has expired.' },
+        expired: true,
+      });
+    }
     const timeTaken = Math.max(1, Math.floor((submittedAt.getTime() - new Date(attempt.startedAt).getTime()) / 1000));
 
     const answerMap = new Map(attempt.answers.map((a) => [a.questionId, a]));

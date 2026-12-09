@@ -611,6 +611,7 @@ export function startFallbackTestAttempt(testId: string): any {
     negativeMarks: testFull.negativeMarks || 0.25,
     totalMarks: testFull.totalMarks || 100,
     isPracticeMode: testFull.testType === 'Practice',
+    allowsInstantSolution: testFull.testType === 'Practice' || testFull.testType === 'Sectional',
     responses: {},
     questions: activeQuestions,
   };

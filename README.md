@@ -4,16 +4,17 @@
 
 ### **Next-Gen University Degree & Competitive Exam Engine & AI Diagnostic Platform**
 
-*Engineered with NTA / TCS-iON simulation fidelity, real-time response persistence, adaptive error analytics, and Google Gemini AI tutoring.*
+*Engineered with NTA / TCS-iON simulation fidelity, real-time response persistence, explicit practice feedback, adaptive error analytics, and Google Gemini AI tutoring.*
 
 ---
 
-[![Cloudflare Pages](https://img.shields.io/badge/Live%20Demo-Cloudflare%20Pages-F38020?logo=cloudflare&logoColor=white)](https://abhi-mock-test.pages.dev)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Cloudflare%20Pages-F38020?logo=cloudflare&logoColor=white)](https://abhi-mock-test.pages.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![React](https://img.shields.io/badge/React-19.0-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![BCA CCSU](https://img.shields.io/badge/BCA%205th%20Sem-400%20Questions%20Live-success?logo=bookstack&logoColor=white)](https://abhi-mock-test.pages.dev/exams/bca-5th-sem)
-[![Tests Passing](https://img.shields.io/badge/Tests-41%2F41%20Passing-brightgreen?logo=checkmarx&logoColor=white)]()
-[![Code Quality](https://img.shields.io/badge/TypeCheck-0%20Errors-emerald)]()
+[![RRB NTPC](https://img.shields.io/badge/RRB%20NTPC%202026-100%20Questions%20Live-orange?logo=train&logoColor=white)](https://abhi-mock-test.pages.dev/exams/rrb-ntpc-ug)
+[![Tests Passing](https://img.shields.io/badge/Tests-77%2F77%20Passing-brightgreen?logo=checkmarx&logoColor=white)]()
+[![TypeCheck](https://img.shields.io/badge/TypeCheck-0%20Errors-emerald)]()
 [![Security](https://img.shields.io/badge/Security-Hardened-blueviolet?logo=shield&logoColor=white)]()
 
 ### 🔗 **Live URL:** [https://abhi-mock-test.pages.dev](https://abhi-mock-test.pages.dev)
@@ -24,83 +25,59 @@
 
 ## 🌟 Overview
 
-**ABHI MOCK TEST** is a full-stack, enterprise-grade mock test platform designed for university students and competitive exam aspirants. It features comprehensive coverage for **BCA 5th Semester (Chaudhary Charan Singh University - CCSU)** with 400 syllabus-accurate questions and 10 mock exams, alongside major competitive examination frameworks (**SBI PO, SBI Clerk, IBPS PO, SSC CGL, RRB PO, and RBI Grade B**).
+**ABHI MOCK TEST** is a full-stack mock test and diagnostic platform built for university students and competitive exam aspirants. It ships with **620 curated questions across 45 tests and 8 exam tracks**—including **BCA 5th Semester (CCSU)** (400 syllabus-aligned questions), **RRB NTPC (UG) 2026 (CEN 07/2026)**, **SBI PO**, **IBPS PO**, **SSC CGL**, **RBI Grade B**, **RRB PO**, and **SBI Clerk**.
 
-Unlike static mock test portals, ABHI MOCK TEST mirrors the rigorous behavioral conditions of genuine exam environments:
-- Distraction-free, full-screen examination canvas
-- Official 5-state question palette
-- Authoritative server-synchronized countdown timer (supporting 120-minute master exams)
-- Resilient auto-save engine with offline local drafting (`localStorage`)
-- Interactive **Mistake Notebook** with flashcard retention drills
-- **Daily 5-minute Sprint Quizzes** to maintain learning streaks
-- **Custom Exam Builder** querying real verified syllabus questions
-- Built-in **Google Gemini AI Tutor** providing step-by-step mathematical dissection and distractor analysis
+The application supports two deployment targets from a single repository:
+1. **Full-Stack Node.js + Express + Prisma** (`server.ts` + SQLite/PostgreSQL) with JWT cookie auth, Firebase Google sign-in, persistent attempts, and admin CRUD.
+2. **Cloudflare Pages + Pages Functions Edge API** (`functions/api/[[path]].ts`), serving static SPA assets globally with edge API parity for exams, tests, practice feedback, daily challenges, and Gemini mentoring.
 
 ---
 
 ## 🚀 Key Features
 
-### 🎯 1. Examination Engine (TCS-iON Fidelity)
-- **Official 5-State Palette:** Visited, Not Visited, Answered, Marked for Review, and Answered & Marked for Review.
-- **Fail-Safe Response Sync:** 400ms debouncer prevents network flooding, while `keepalive: true` beacon listeners guarantee answers are synced even during accidental tab closures or browser reloads.
-- **Authoritative Server Timer:** Automatically syncs remaining seconds against server start time; auto-submits upon timer expiration with zero data loss.
-- **Interactive Question Flagging:** Report errors or ambiguities directly from the live testing canvas.
+### 🎯 1. Examination Engine (TCS-iON Simulation Fidelity)
+- **Official 5-State Question Palette:** Visited, Not Visited, Answered, Marked for Review, and Answered & Marked for Review.
+- **Resilient Response Persistence:** 400 ms debounced auto-save paired with `localStorage` crash-recovery drafts and `keepalive: true` flush on navigation/unload.
+- **Authoritative Server Timer:** Countdown syncs against server `startedAt`; timed submissions past `duration × 60 + 30s` grace period are rejected (`403 ATTEMPT_EXPIRED`).
+- **Interactive Question Reporting:** Flag errors, typos, or wrong answer keys directly from the live canvas.
 
-### 📓 2. Mistake Notebook & Error Retention System
-- Automatically aggregates every incorrectly answered question across completed attempts.
-- Tracks repeat error frequency ($2\times, 3\times$ misses).
-- Filter by Subject, Topic, Exam, and Difficulty level.
-- **Interactive Drill Mode:** Flashcard-style active recall drill to test whether students have mastered their past errors.
-- One-click Gemini AI dissection explaining *why* the candidate made that mistake and providing memorable mnemonics.
+### ✅ 2. Explicit Practice Mode Feedback Engine
+- **Zero Early Key Leakage:** `GET /api/attempts/:id` strips `isCorrect`, `explanation`, and `shortcut` across both Practice and timed modes.
+- **On-Demand Evaluation:** In **Practice** tests, selecting an option auto-saves silently; right/wrong status, correct answer, explanation, and shortcut are revealed only when clicking **Submit Answer** (`submitAnswer: true`).
+- **Timed Mode Isolation:** `Full Length`, `Sectional`, `Previous Year`, and `Custom` tests never receive per-question feedback until final submission.
+- **Shared Parity Logic:** Express ([`server/routes/attempts.ts`](server/routes/attempts.ts)) and Cloudflare Edge ([`functions/api/[[path]].ts`](functions/api/%5B%5Bpath%5D%5D.ts)) share pure evaluation helpers from [`src/lib/answerFeedback.ts`](src/lib/answerFeedback.ts).
 
-### ⚡ 3. Daily Sprint Challenge
-- 5-minute rapid-fire sprint containing 5 high-yield mixed syllabus questions refreshed every 24 hours.
-- Automatic daily learning streak counter with visual badges ($\text{Flame}$ streak tracker).
-- Immediate solution and formula breakdown upon quiz submission.
+### 🚆 3. RRB NTPC (UG) 2026 OOP CBT-1 Engine (`CEN 07/2026`)
+- Clean OOP domain modeling in [`src/models/rrb/`](src/models/rrb/) using **Strategy** (`RrbNtpcScoringStrategy`), **Factory** (`QuestionFactory`), and **Builder** (`ExamPaperBuilder`) patterns.
+- Enforces official CBT-1 distribution across General Awareness, Mathematics, and General Intelligence & Reasoning with 1/3rd negative marking and category cutoffs.
 
-### 🛠️ 4. Adaptive Custom Test Builder
-- Design personalized practice sprints by choosing:
-  - Target Examination (e.g. SBI PO, SSC CGL, JEE Main)
-  - Subject focus (e.g. Quantitative Aptitude, Reasoning, English, or Mixed)
-  - Question Difficulty (Easy, Medium, Hard, or Mixed)
-  - Length & Timing (5 to 50 questions, 5 to 180 minutes)
-- Instantly creates an authentic test in SQLite and launches the live engine.
+### 🎓 4. BCA 5th Semester (CCSU) Master Suite (400 Questions)
+- **4 Core University Subjects (100 questions each):**
+  - **BCA-501 DBMS:** ANSI-SPARC 3-tier architecture, Relational Algebra, 1NF–5NF normalization, ACID transactions, B+ trees, ARIES recovery.
+  - **BCA-502 Java & Webpage Design:** JVM internals, OOP inheritance & interfaces, exception handling, multithreading, applets, JDBC.
+  - **BCA-503 Computer Networks:** OSI/TCP-IP stacks, HDLC framing, sliding window ARQ, CRC/Hamming codes, IPv4/IPv6 subnetting, routing protocols.
+  - **BCA-504 Numerical Methods:** Error analysis, Bisection, Regula Falsi, Newton-Raphson, Gauss Elimination/Seidel, interpolation, RK4.
+- **10 Dedicated BCA Mock Tests** (4 subject master tests, 4 semester mocks, 1 Grand Semester Final, and 1 40-question Practice Mock) plus **20 targeted topic drills** (11 practice categories total in the dataset).
 
-### 🤖 5. Google Gemini AI Academic Mentor
-- Powered by the `@google/genai` SDK.
-- **Solution Dissector:** Breaks down complex calculus, trigonometry, and reasoning step-by-step.
-- **Distractor Analyzer:** Explains why the candidate's chosen option was false and clarifies subtle traps.
-- Context-aware streaming dialog with markdown math formatting.
+### 📓 5. Mistake Notebook & Retention System
+- Aggregates missed questions across completed attempts with repeat-error tracking.
+- Filter by Subject, Topic, Exam, or Difficulty and run flashcard-style active recall drills.
 
-### 📊 6. Granular Diagnostic Analytics
-- Historical scoring trajectories and accuracy curves powered by **Recharts**.
-- Automatic **Weak Area Detection:** Any domain falling below $60\%$ accuracy triggers priority revision alerts.
-- National Leaderboard with descending score rank sorting and tie-breakers.
+### ⚡ 6. Daily Sprint Challenge & Adaptive Custom Test Builder
+- **Daily Sprint:** 5-minute, 5-question daily drill with streak tracking and instant post-submit breakdown.
+- **Custom Test Builder:** Generate tailored tests by exam, subject, difficulty, question count, and duration (clamped within validated bounds).
 
-### 🛡️ 7. Security Hardening & Rate Limiting
-- In-memory sliding-window rate limiters protect auth routes (`/api/auth/login`, `/api/auth/register`) and Gemini chat endpoints.
-- Strict HTTP security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `X-XSS-Protection`).
-- Centralized error handler masks sensitive database internals and prevents stack trace leaks.
+### 🤖 7. Google Gemini AI Academic Mentor
+- Powered by `@google/genai` with selectable personas (*Exam Mentor*, *Quant & Reasoning Master*, *Lightning Doubts*, *Question Dissector*).
+- Falls back gracefully to built-in pedagogical guidance when `GEMINI_API_KEY` is not configured.
 
-### 📂 8. Admin Control Console & Bulk Ingestion
-- **Bulk Question Ingestion:** Upload CSV spreadsheets or JSON arrays; automatically links syllabus tags and skips duplicate questions.
-- **Academic Dispute Resolution:** Review, verify, and resolve or reject user-submitted question discrepancy reports.
-- Comprehensive platform analytics: candidate cohorts, test attempt histories, and syllabus management.
-
-### 🎓 9. BCA 5th Semester (CCSU) Master Suite (400 Questions)
-- **Official University Syllabus Coverage:** Fully aligned with Chaudhary Charan Singh University (CCSU) examination curriculum across 4 core subjects (100 curated questions each):
-  - **BCA-501 DBMS:** ANSI-SPARC 3-tier architecture, Relational Algebra, 1NF to 5NF normalization, ACID transaction models, B+ trees, and ARIES recovery protocols.
-  - **BCA-502 Java & Webpage Design:** JVM architecture, bytecode verification, OOP inheritance, interface contracts, checked/unchecked exceptions, multithreading, synchronization, applet lifecycle, and JDBC connectivity.
-  - **BCA-503 Computer Networks:** OSI & TCP/IP reference stacks, HDLC framing, bit stuffing, sliding window ARQ, CRC & Hamming codes, CSMA/CD, IPv4/IPv6 subnetting, and Dijkstra/Bellman-Ford routing.
-  - **BCA-504 Numerical Methods:** Error propagation, Bisection, Regula Falsi, Newton-Raphson, Gauss Elimination & Gauss-Seidel, Newton/Lagrange interpolation, and 4th-order Runge-Kutta (RK4).
-- **10 Dedicated BCA Mock Tests:** Four 100-question master subject tests, four 50-question semester mock papers, a 100-question Grand Semester Final (25 balanced questions per subject), and a 40-question practice mock.
-- **20 Targeted Topic Practice Drills:** 5 syllabus topics per subject with 20 questions each, enabling focused revision on specific conceptual weak points.
+### 📊 8. Diagnostic Analytics, Leaderboard & Admin Console
+- Score trends and weak-subject detection (<60% accuracy alerts) rendered with **Recharts**.
+- Leaderboard ranking with tie-breakers, plus an Admin Console supporting CSV/JSON bulk question import, audit logs, and user dispute resolution.
 
 ---
 
 ## 📐 Scoring Formula & Mathematical Model
-
-ABHI MOCK TEST adheres to competitive examination standards:
 
 $$\text{Final Score} = (\text{Correct Count} \times \text{Marks}) - (\text{Wrong Count} \times \text{Negative Marks})$$
 
@@ -109,72 +86,66 @@ $$\text{Accuracy} = \begin{cases} \left(\dfrac{\text{Correct Count}}{\text{Attem
 $$\text{Percentage} = \begin{cases} \left(\dfrac{\text{Final Score}}{\text{Total Maximum Marks}}\right) \times 100\% & \text{if Maximum Marks} > 0 \\ 0\% & \text{otherwise} \end{cases}$$
 
 > [!NOTE]
-> Tests configured with zero negative marking (`negativeMarks: 0`) preserve full marks without penalties. If penalties exceed positive marks, negative scores (e.g. $-1.25$) are preserved accurately without arbitrary zero-clamping.
+> Tests configured with `negativeMarks: 0` incur zero penalty on wrong responses. When penalties exceed earned marks, negative totals are preserved accurately without artificial zero-clamping.
 
 ---
 
 ## 🏗️ Architecture & Directory Structure
 
-```
-ABHI-MOCK-TEST/
+```text
+Mock_test/
+├── .github/workflows/
+│   ├── ci.yml                     # Lint, Prisma generate, test suite & production build CI
+│   └── deploy.yml                 # Automated Cloudflare Pages deployment workflow
+├── functions/api/
+│   └── [[path]].ts                # Cloudflare Pages Functions catch-all Edge API (620 Qs, 45 tests)
 ├── prisma/
-│   ├── dev.db                 # SQLite database & dbData.json (520 questions, 36 tests, 7 exams)
-│   ├── schema.prisma          # Database schema (Models, Relations, Indexes)
-│   └── seed.ts                # Database seeder with complete syllabus bank
+│   ├── schema.prisma              # 16 Prisma models (SQLite dev / PostgreSQL production)
+│   └── seed.ts                    # Idempotent database seeder (exams, subjects, tests, users)
+├── public/
+│   ├── _headers                   # Edge security & immutable asset cache headers
+│   ├── _redirects                 # SPA fallback routing (`/* -> /index.html 200`)
+│   ├── manifest.webmanifest       # PWA manifest
+│   └── robots.txt / sitemap.xml   # SEO & crawler directives
+├── scripts/                       # Python & Node question bank builders and JSON exporters
 ├── server/
 │   ├── middleware/
-│   │   ├── auth.ts            # JWT authentication & role-based access control
-│   │   └── security.ts        # Sliding-window rate limiters & security headers
-│   ├── routes/
-│   │   ├── admin.ts           # Admin CRUD, test authoring, bulk CSV/JSON import
-│   │   ├── analytics.ts       # Performance trends, diagnostics, wrong-questions API
-│   │   ├── attempts.ts        # Attempt lifecycle, debounced save, idempotent submit
-│   │   ├── auth.ts            # Registration, login, profile updates
-│   │   ├── bookmarks.ts       # Question bookmarking and revision bank
-│   │   ├── dailyChallenge.ts  # Daily 5-question sprint generation & streak scoring
-│   │   ├── exams.ts           # Exam catalog and syllabus hierarchy
-│   │   ├── gemini.ts          # AI tutor chatbot and question dissector
-│   │   ├── leaderboard.ts     # National ranking engine
-│   │   ├── practice.ts        # Topic drills and concept practice
-│   │   ├── reports.ts         # User question issue reporting & dispute workflow
-│   │   ├── results.ts         # Attempt scorecards and solution review
-│   │   └── tests.ts           # Test library and custom test builder API
-│   ├── db.ts                  # Shared Prisma client instance
-│   └── scoring.ts             # Mathematical scoring engine
+│   │   ├── auth.ts                # JWT verification, HTTP-only cookie config, RBAC guards
+│   │   └── security.ts            # Sliding-window rate limiters, CSP/HSTS, strict CORS, error handler
+│   ├── routes/                    # 14 Express API route modules (auth, attempts, tests, admin, gemini...)
+│   ├── validators/schemas.ts      # Zod v4 request validation schemas
+│   ├── db.ts                      # Shared PrismaClient instance
+│   └── scoring.ts                 # Core mathematical scoring & percentile utilities
 ├── src/
-│   ├── components/
-│   │   ├── Footer.tsx         # Responsive application footer
-│   │   ├── GeminiChatbot.tsx  # Interactive AI mentor modal dialog
-│   │   ├── Navbar.tsx         # Adaptive navigation with theme toggle & user drawer
-│   │   ├── PaletteLegend.tsx  # TCS iON palette legend badges
-│   │   ├── QuestionReportModal.tsx # Question issue dispute modal
-│   │   └── Wordmark.tsx       # Brand wordmark typography
-│   ├── contexts/
-│   │   ├── AuthContext.tsx    # Session management & auth state
-│   │   ├── RouterContext.tsx  # Client-side hash-free SPA router
-│   │   └── ThemeContext.tsx   # Light / dark theme provider
-│   ├── pages/
-│   │   ├── AdminPage.tsx      # Admin console, bulk ingestion, question reports
-│   │   ├── AnalyticsPage.tsx  # In-depth diagnostic curves & accuracy metrics
-│   │   ├── BookmarksPage.tsx  # Revision bank with subject & exam filters
-│   │   ├── CustomTestBuilderPage.tsx # Custom exam generator
-│   │   ├── DailyChallengePage.tsx    # Daily sprint quiz engine
-│   │   ├── DashboardPage.tsx  # Candidate dashboard & quick action hub
-│   │   ├── LiveTestEnginePage.tsx    # TCS-iON style exam simulation canvas
-│   │   ├── ResultPage.tsx     # Scorecard, question breakdown & Gemini tutor
-│   │   ├── WrongQuestionsPage.tsx   # Mistake notebook with drill practice mode
-│   │   └── ... (Other pages)
-│   ├── App.tsx                # SPA routing switchboard & distraction-free view logic
-│   ├── main.tsx               # Client React entrypoint
-│   └── types.ts               # Core TypeScript interface definitions
+│   ├── components/                # Navbar, Footer, PaletteLegend, GeminiChatbot, QuestionReportModal...
+│   ├── contexts/                  # AuthContext, RouterContext, ThemeContext
+│   ├── data/                      # Demo question datasets (BCA & SBI PO Quant)
+│   ├── lib/
+│   │   ├── answerFeedback.ts      # Shared Practice-only answer evaluation helper (Node + Edge)
+│   │   ├── api.ts                 # Client API wrapper
+│   │   ├── dbData.json            # Bundled edge dataset (620 questions, 45 tests, 11 categories)
+│   │   ├── fallbackData.ts        # Offline/local fallback data provider
+│   │   ├── firebase.ts            # Firebase Auth client setup
+│   │   └── logger.ts              # Structured client logger
+│   ├── models/rrb/                # RRB NTPC OOP models (ExamPaper, QuestionFactory, ScoringStrategy)
+│   ├── pages/                     # 27 React pages (LiveTestEnginePage, ResultPage, AdminPage...)
+│   ├── App.tsx                    # Client router & layout shell
+│   └── main.tsx                   # React 19 entrypoint
 ├── tests/
-│   ├── features.test.ts       # Business logic, limits, CSV parsing tests
-│   ├── leaderboard.test.ts    # Ranking aggregation & tie-breaker tests
-│   └── scoring.test.ts        # Mathematical scoring engine unit tests
-├── server.ts                  # Express application setup, security middleware, API routing
-├── vite.config.ts             # Vite client build configuration
-├── tsconfig.json              # TypeScript strict configuration
-└── package.json               # Dependencies, scripts, and engine specifications
+│   ├── audit.test.ts              # Zod validation & admin audit serialization tests
+│   ├── auth.test.ts               # Password hashing, JWT, cookie, RBAC tests
+│   ├── exam_security.test.ts      # Sanitization, expiry enforcement, idempotency & IDOR tests
+│   ├── features.test.ts           # CSV/JSON import, builder clamping & question validation tests
+│   ├── guest.test.ts              # Guest session isolation tests
+│   ├── leaderboard.test.ts        # Leaderboard ranking & tie-breaker tests
+│   ├── realtime_feedback.test.ts  # Express + Cloudflare Edge Practice feedback tests
+│   ├── rrb_oop.test.ts            # RRB NTPC Strategy/Factory/Builder pattern tests
+│   └── scoring.test.ts            # Scoring & percentile mathematical unit tests
+├── server.ts                      # Express server entrypoint + Vite/static serving
+├── wrangler.toml                  # Cloudflare Pages configuration
+├── vite.config.ts                 # Vite 6 + Tailwind v4 build config
+├── tsconfig.json                  # TypeScript 5.8 strict config
+└── package.json                   # Scripts, dependencies & Wrangler CLI
 ```
 
 ---
@@ -182,36 +153,38 @@ ABHI-MOCK-TEST/
 ## ⚡ Quick Start Guide
 
 ### Prerequisites
-- **Node.js**: v18.0.0 or later (v20+ recommended)
-- **npm**: v9.0.0 or later
+- **Node.js:** v20+ (tested on Node v22)
+- **npm:** v10+
 
 ### 1. Clone the Repository
 ```bash
-git clone https://github.com/abhishekraaj07/ABHI-MOCK-TEST.git
-cd ABHI-MOCK-TEST
+git clone https://github.com/abhishekraaj07/Mock_test.git
+cd Mock_test
 ```
 
 ### 2. Install Dependencies
 ```bash
-npm install
+npm ci
 ```
 
-### 3. Setup Environment Variables
-Create a `.env` file in the project root (or copy `.env.example`):
+### 3. Configure Environment Variables
+Copy `.env.example` to `.env`:
 ```bash
 cp .env.example .env
 ```
-Ensure your `.env` contains:
+Update `.env` with your local configuration (`ADMIN_PASSWORD` is required by `prisma/seed.ts`):
 ```env
 PORT=3000
 DATABASE_URL="file:./dev.db"
-JWT_SECRET="your_secure_random_jwt_secret_key"
+JWT_SECRET="replace_with_a_64_hex_char_random_secret"
+ADMIN_EMAIL="admin@abhimocktest.com"
+ADMIN_PASSWORD="YourStrongAdminPassword123!"
 GEMINI_API_KEY="your_google_gemini_api_key_here"
 ```
 
-### 4. Database Setup & Seeding
-The pre-seeded database is included in `prisma/dev.db`. To sync schema or re-seed anytime:
+### 4. Generate Prisma Client & Seed Database
 ```bash
+npx prisma generate
 npx prisma db push
 npm run seed
 ```
@@ -220,125 +193,131 @@ npm run seed
 ```bash
 npm run dev
 ```
-Open your browser and navigate to: **`http://localhost:3000`**
+Open **`http://localhost:3000`** in your browser.
 
 ---
 
 ## 🧪 Automated Testing & Quality Verification
 
-Run the test suite using Node.js native test runner:
-
+Run the automated test suite (`tsx --test tests/*.test.ts`):
 ```bash
-npm test -- --run
+npm test
 ```
 
-Output:
-```
-✔ Production-Hardening: Input Validation & Audit Tests (3 tests passed)
-✔ Authentication & Authorization Security Tests (5 tests passed)
-✔ Exam Integrity & Anti-Tampering Security Tests (4 tests passed)
-✔ Features & Business Logic Unit Tests (6 tests passed)
-✔ Guest Mode Authentication & Access Control Tests (3 tests passed)
-✔ Leaderboard Calculation & Ranking Logic Unit Tests (2 tests passed)
-✔ Scoring Engine Unit Tests (7 tests passed)
-Total: 41 / 41 Passed (0 Failed across 7 test suites)
-```
+Verified suite summary (**77 / 77 passing across 19 suites**):
+- `audit.test.ts` — Input validation schemas & audit serialization
+- `auth.test.ts` — Bcrypt hashing, JWT signing, cookie flags & RBAC
+- `exam_security.test.ts` — Question key sanitization, expiry checks, submission idempotency & IDOR checks
+- `features.test.ts` — CSV/JSON parsing, custom test clamping & duration validation
+- `guest.test.ts` — Guest session access control
+- `leaderboard.test.ts` — Ranking aggregation & tie-breakers
+- `realtime_feedback.test.ts` — Explicit Practice feedback in Express & Cloudflare Pages Edge API
+- `rrb_oop.test.ts` — RRB NTPC OOP Strategy, Factory & Builder architecture
+- `scoring.test.ts` — Positive/negative marking, zero-question edge cases & percentiles
 
-Verify strict TypeScript compilation:
+TypeScript check & production builds:
 ```bash
+# Strict TypeScript compilation (0 errors)
 npm run lint
-# Or: npx tsc --noEmit (Exits with code 0 - Zero errors)
-```
 
-Build and run production server:
-```bash
+# Production client + Express server build
 npm run build
-npm start
+
+# Verify Cloudflare Pages Functions bundle
+npx wrangler pages functions build --outdir .wrangler/tmp-fn-check
 ```
 
 ---
 
-## 🛡️ Enterprise Security Architecture
+## ☁️ Cloudflare Pages Deployment
 
-```
-                                  Client Browser
-                                        │
-           ┌────────────────────────────┴───────────────────────────┐
-           ▼                                                        ▼
-    HTTPS (Strict TLS)                                      HTTP-Only Cookie
-  Content-Security-Policy                                  SameSite=Lax Session
-  HSTS / Permissions-Policy                                       │
-           │                                                        │
-           ▼                                                        ▼
-    Express Gateway ───────────────────────────────────────► Auth Middleware
-   (Strict Origin CORS)                                   (Database Role Check)
-           │                                                        │
-           ├─► Rate Limiters (Auth: 15/15m, AI: 20/m, Submit: 20/10m)│
-           ├─► Active Exam Engine (Strips answer keys & solutions)  │
-           ├─► Server-Authoritative Timer (Rejects expired inputs)  │
-           └─► Atomic Transactions (Prisma Engine + SQLite/Postgres)▼
+Deploy the static Vite bundle and [`functions/api/[[path]].ts`](functions/api/%5B%5Bpath%5D%5D.ts) Edge API directly with Wrangler:
+
+```bash
+# 1. Build clean frontend static assets into dist/
+npx vite build
+
+# 2. Deploy to Cloudflare Pages (create project first if new)
+npx wrangler pages deploy dist --project-name=abhi-mock-test --branch=main
 ```
 
-### Security Guarantees:
-1. **Zero Email-Based Privilege Escalation:** Admin roles are exclusively configured via database records; no hardcoded emails grant admin rights.
-2. **HTTP-Only Cookie Sessions:** JWT authentication tokens are stored exclusively in HTTP-only, secure, `SameSite=Lax` cookies. Tokens are never exposed in JSON response bodies or localStorage.
-3. **Verified Identity Tokens:** Firebase Google sign-in verifies cryptographically signed ID tokens server-side via Google OAuth2 tokeninfo endpoints.
-4. **Isolated Active Test Answers:** When an examination is in progress, the active test API strictly omits `isCorrect`, `explanation`, and `shortcut` fields from questions.
-5. **Server-Authoritative Timers:** Exam end time is strictly computed as `startTime + duration * 60`. Any answer posted after this window plus a 30s network grace period is rejected with a `403 TEST_EXPIRED`.
-6. **Idempotent Test Submissions:** Duplicate test submission requests return the calculated score without double-evaluating or corrupting metrics.
-7. **Strict Origin CORS:** Replaces wildcard permissions with a verified origin allowlist (`http://localhost:3000`, `http://localhost:5173`, `https://abhi-mock-test.pages.dev`).
+To enable live Gemini responses on Cloudflare Pages instead of the built-in mentor fallback, add your API key as a Pages secret:
+```bash
+npx wrangler pages secret put GEMINI_API_KEY --project-name=abhi-mock-test
+```
+
+---
+
+## 🛡️ Security Architecture
+
+```text
+                                 Client Browser
+                                       │
+          ┌────────────────────────────┴───────────────────────────┐
+          ▼                                                        ▼
+   HTTPS / Edge Headers                                    HTTP-Only Cookie
+  CSP · HSTS · Nosniff                                    SameSite=Lax JWT
+  Permissions-Policy                                               │
+          │                                                        │
+          ▼                                                        ▼
+   Express / Edge Gateway ────────────────────────────────► Auth & RBAC Middleware
+  (Strict Origin Allowlist)                               (DB Role Verification)
+          │
+          ├─► Sliding-Window Rate Limiters
+          │     Auth: 15 req / 15m · AI: 20 req / 1m · Submit: 20 req / 10m
+          │     Admin: 60 req / 1m · Reports: 10 req / 1h
+          ├─► Active Exam Isolation (Strips isCorrect, explanation & shortcut)
+          ├─► Server-Authoritative Timer (30s network grace; rejects expired attempts)
+          └─► Idempotent Atomic Submissions (Prisma transactions)
+```
+
+### Key Safeguards
+1. **No Hardcoded Admin Escalation:** Admin privileges come exclusively from database roles seeded via `ADMIN_EMAIL` / `ADMIN_PASSWORD`.
+2. **HTTP-Only Cookie Sessions:** JWTs are issued via `httpOnly`, `SameSite=Lax` cookies (`AUTH_COOKIE_OPTIONS`).
+3. **Firebase / Google Token Verification:** Server-side ID token validation via Google OAuth2 `tokeninfo` and Firebase JWT checks.
+4. **Practice-Only Explicit Feedback:** Answer keys remain stripped on active test load and auto-save; feedback is returned only on explicit Practice submissions (`submitAnswer: true`).
+5. **Strict Origin CORS:** Controlled by `ALLOWED_ORIGINS` (defaults to local Vite/Express origins and `https://abhi-mock-test.pages.dev`). Add any additional production domain to `ALLOWED_ORIGINS` when pointing an Express backend to it.
 
 ---
 
 ## 🐘 Production PostgreSQL Migration Guide
 
-For large-scale, multi-instance production deployments:
-
-1. **Update Datasource in `prisma/schema.prisma`:**
-   ```prisma
-   datasource db {
-     provider = "postgresql"
-     url      = env("DATABASE_URL")
-   }
-   ```
-2. **Configure Environment Variable in `.env.production`:**
-   ```bash
+1. Update the datasource provider in [`prisma/schema.prisma`](prisma/schema.prisma) to `"postgresql"`.
+2. Set `DATABASE_URL` in your production environment:
+   ```env
    DATABASE_URL="postgresql://user:password@db-host.provider.com:5432/abhimocktest?sslmode=require"
    ```
-3. **Execute Production Migration:**
+3. Run migrations and seed:
    ```bash
    npx prisma migrate deploy
-   npx prisma db seed
+   npm run seed
    ```
-4. **Deploy Application:**
-   Run `npm run build && npm start` on your cloud provider (Render, Railway, Fly.io, or AWS ECS).
+4. Build and start the server:
+   ```bash
+   npm run build && npm start
+   ```
 
 ---
 
-## 🔑 Default Credentials
+## 🔑 Seeded Accounts
 
-The platform comes pre-seeded with accounts for immediate testing:
+After running `npm run seed`, the following accounts are available locally:
 
-| Role | Email | Password | Access Privileges |
+| Role | Email | Password | Access |
 |---|---|---|---|
-| **Administrator** | `admin@abhimocktest.com` | `AdminPassword@123` | Full admin panel, bulk CSV import, question authoring, dispute review |
-| **Student** | `student@abhimocktest.com` | `Student123!` | Test taking, mistake notebook, daily challenge, AI tutor |
+| **Administrator** | `ADMIN_EMAIL` (default `admin@abhimocktest.com`) | Value of `ADMIN_PASSWORD` in `.env` | Admin console, bulk import, dispute resolution |
+| **Student (Demo)** | `student@abhimocktest.com` | `Student123!` | Mock tests, Practice mode, Mistake Notebook, AI mentor |
 
 ---
 
 ## 🛠️ Tech Stack
 
-- **Frontend:** React 19, TypeScript, Tailwind CSS v4, Motion (Framer Motion), Lucide React, Recharts
-- **Backend:** Node.js, Express 4, TypeScript (`tsx`), JSON Web Tokens (`jsonwebtoken`), bcryptjs
-- **Database:** SQLite (local dev) / PostgreSQL (production), Prisma ORM 6.4
-- **AI Engine:** Google Gemini 2.4 SDK (`@google/genai`)
-- **Testing:** Node.js Native Test Runner (`node:test`, `node:assert/strict`)
-
----
-
-## 📄 License
-
-Distributed under the **MIT License**. See `LICENSE` for more information.
+- **Frontend:** React 19, TypeScript 5.8, Vite 6, Tailwind CSS v4, Motion (`motion`), Lucide React, Recharts 3
+- **Backend:** Node.js 22, Express 4, `tsx`, Zod v4, `jsonwebtoken`, `bcryptjs`, `cookie-parser`
+- **Edge & Hosting:** Cloudflare Pages & Pages Functions (`wrangler` 4)
+- **Database & Auth:** Prisma ORM 6.4 (SQLite dev / PostgreSQL prod), Firebase Auth 12
+- **AI Engine:** Google Gemini SDK (`@google/genai` 2.4)
+- **Testing:** Node.js Native Test Runner (`node:test`, `node:assert/strict` via `tsx --test`)
 
 ---
 

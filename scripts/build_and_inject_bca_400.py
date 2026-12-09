@@ -8,6 +8,27 @@ from bca_data_java import get_java_questions
 from bca_data_networks import get_networks_questions
 from bca_data_numerical import get_numerical_questions
 
+OPTION_KEYS = ["A", "B", "C", "D"]
+
+
+def rebalance_bca_options(qs):
+    """Deterministically distribute correct answers evenly across A, B, C, D (25 each per 100 Qs).
+    Index 25 (bca-dbms-q026) maps to 25 % 4 == 1 ('B'), preserving existing test fixtures.
+    """
+    for idx, q in enumerate(qs):
+        opts = q["options"]
+        target_key = OPTION_KEYS[idx % 4]
+        correct_idx = next(i for i, o in enumerate(opts) if o["isCorrect"])
+        target_idx = OPTION_KEYS.index(target_key)
+        if correct_idx != target_idx:
+            opts[correct_idx]["optionText"], opts[target_idx]["optionText"] = (
+                opts[target_idx]["optionText"],
+                opts[correct_idx]["optionText"],
+            )
+            opts[correct_idx]["isCorrect"] = False
+            opts[target_idx]["isCorrect"] = True
+
+
 def validate_questions(qs, expected_sub_id, name):
     assert len(qs) == 100, f"{name} count mismatch: expected 100, got {len(qs)}"
     for q in qs:
@@ -19,11 +40,16 @@ def validate_questions(qs, expected_sub_id, name):
         assert len(q["questionText"]) > 5, f"Question text too short in {q['id']}"
 
 def main():
-    print("--- 1. Generating & Validating Questions ---")
+    print("--- 1. Generating, Balancing & Validating Questions ---")
     dbms_qs = get_dbms_questions()
     java_qs = get_java_questions()
     cn_qs = get_networks_questions()
     nm_qs = get_numerical_questions()
+
+    rebalance_bca_options(dbms_qs)
+    rebalance_bca_options(java_qs)
+    rebalance_bca_options(cn_qs)
+    rebalance_bca_options(nm_qs)
 
     validate_questions(dbms_qs, "sub-bca-501", "DBMS")
     validate_questions(java_qs, "sub-bca-502", "Java")
@@ -258,6 +284,82 @@ def main():
             "questionCount": 40,
             "attemptCount": 18,
             "_rawQIds": [q["id"] for q in dbms_qs[25:35]] + [q["id"] for q in java_qs[25:35]] + [q["id"] for q in cn_qs[25:35]] + [q["id"] for q in nm_qs[25:35]]
+        },
+        {
+            "id": "test-bca-dbms-practice",
+            "title": "BCA-501 DBMS: Instant Recall Practice (50 Qs)",
+            "description": "Untimed active-recall DBMS drill with instant right/wrong feedback and step-by-step explanations on every click.",
+            "examId": "bca-5th-sem-ccsu",
+            "examName": "BCA 5th Semester",
+            "examSlug": "bca-5th-sem",
+            "subjectId": "sub-bca-501",
+            "subjectName": "DBMS (BCA-501)",
+            "testType": "Practice",
+            "duration": 60,
+            "totalMarks": 50,
+            "negativeMarks": 0.25,
+            "difficulty": "Moderate",
+            "isPremium": False,
+            "questionCount": 50,
+            "attemptCount": 15,
+            "_rawQIds": [q["id"] for q in dbms_qs[50:100]]
+        },
+        {
+            "id": "test-bca-java-practice",
+            "title": "BCA-502 Java & Web: Instant Recall Practice (50 Qs)",
+            "description": "Untimed active-recall Java, Applets, JDBC & Servlets drill with instant right/wrong feedback and explanations.",
+            "examId": "bca-5th-sem-ccsu",
+            "examName": "BCA 5th Semester",
+            "examSlug": "bca-5th-sem",
+            "subjectId": "sub-bca-502",
+            "subjectName": "Java & Webpage Design (BCA-502)",
+            "testType": "Practice",
+            "duration": 60,
+            "totalMarks": 50,
+            "negativeMarks": 0.25,
+            "difficulty": "Moderate",
+            "isPremium": False,
+            "questionCount": 50,
+            "attemptCount": 14,
+            "_rawQIds": [q["id"] for q in java_qs[50:100]]
+        },
+        {
+            "id": "test-bca-cn-practice",
+            "title": "BCA-503 Networks: Instant Recall Practice (50 Qs)",
+            "description": "Untimed active-recall Computer Networks drill with instant right/wrong feedback and explanations.",
+            "examId": "bca-5th-sem-ccsu",
+            "examName": "BCA 5th Semester",
+            "examSlug": "bca-5th-sem",
+            "subjectId": "sub-bca-503",
+            "subjectName": "Computer Networks (BCA-503)",
+            "testType": "Practice",
+            "duration": 60,
+            "totalMarks": 50,
+            "negativeMarks": 0.25,
+            "difficulty": "Moderate",
+            "isPremium": False,
+            "questionCount": 50,
+            "attemptCount": 12,
+            "_rawQIds": [q["id"] for q in cn_qs[50:100]]
+        },
+        {
+            "id": "test-bca-nm-practice",
+            "title": "BCA-504 Numerical Methods: Instant Recall Practice (50 Qs)",
+            "description": "Untimed active-recall Numerical Methods drill covering Bisection, Newton-Raphson, Simpson & RK4 with instant explanations.",
+            "examId": "bca-5th-sem-ccsu",
+            "examName": "BCA 5th Semester",
+            "examSlug": "bca-5th-sem",
+            "subjectId": "sub-bca-504",
+            "subjectName": "Numerical Methods (BCA-504)",
+            "testType": "Practice",
+            "duration": 60,
+            "totalMarks": 50,
+            "negativeMarks": 0.25,
+            "difficulty": "Moderate",
+            "isPremium": False,
+            "questionCount": 50,
+            "attemptCount": 11,
+            "_rawQIds": [q["id"] for q in nm_qs[50:100]]
         },
 
         # 4. 50-Question Sectional Practice Papers

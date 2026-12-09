@@ -126,6 +126,7 @@ export interface LiveAttemptState {
     negativeMarks: number;
     totalMarks: number;
     isPracticeMode: boolean;
+    allowsInstantSolution?: boolean;
   };
   questions: ActiveQuestion[];
 }
